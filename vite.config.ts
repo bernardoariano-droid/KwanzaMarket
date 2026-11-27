@@ -15,6 +15,7 @@ export default defineConfig(({mode}) => {
         includeAssets: ['icon.svg'],
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          cleanupOutdatedCaches: true,
         },
         manifest: {
           name: 'Kwanza Market',
@@ -45,7 +46,7 @@ export default defineConfig(({mode}) => {
       ],
     },
     define: {
-      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+      'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY || ''),
       'process.env.GOOGLE_MAPS_API_KEY': JSON.stringify(
         env.VITE_GOOGLE_MAPS_API_KEY ||
           env.GOOGLE_MAPS_API_KEY ||
@@ -53,6 +54,29 @@ export default defineConfig(({mode}) => {
           process.env.GOOGLE_MAPS_API_KEY ||
           ''
       ),
+    },
+    build: {
+      chunkSizeWarningLimit: 700,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (id.includes('@supabase')) {
+                return 'supabase';
+              }
+              if (id.includes('@vis.gl/react-google-maps')) {
+                return 'google-maps';
+              }
+              if (id.includes('lucide-react') || id.includes('motion')) {
+                return 'ui-vendor';
+              }
+              if (id.includes('react-dom') || id.includes('/react/')) {
+                return 'react-vendor';
+              }
+            }
+          },
+        },
+      },
     },
     resolve: {
       alias: {
