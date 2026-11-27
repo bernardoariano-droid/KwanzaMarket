@@ -6,7 +6,9 @@
 }
 
 @layer base {
-  html {
+  html,
+  body {
+    min-height: 100%;
     scroll-behavior: smooth;
     background-color: #F4F7F5;
     color: #111827;

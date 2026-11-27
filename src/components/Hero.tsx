@@ -133,9 +133,9 @@ export function Hero({
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center px-6 py-8 sm:px-10 sm:py-10">
             <motion.div
               key={activeSlide}
-              initial={{ opacity: 0, y: 10 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.35 }}
+              transition={{ duration: 0.25 }}
               className="lg:col-span-7"
             >
               <div className="inline-flex items-center gap-2 bg-white/15 backdrop-blur-xs px-3 py-1 rounded-full text-xs font-semibold tracking-wide text-yellow-200 mb-3">
@@ -154,13 +154,18 @@ export function Hero({
               </p>
 
               <div className="mt-6 flex flex-wrap items-center gap-3">
-                <a
-                  href="#produtos"
+                <button
+                  type="button"
+                  onClick={() =>
+                    document
+                      .getElementById('produtos')
+                      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
                   className="inline-flex items-center gap-2 bg-[#FACC15] hover:bg-[#EAB308] text-[#111827] font-bold text-sm px-6 py-3 rounded-full shadow-sm transition-colors"
                 >
                   Explorar Agora
                   <ArrowRight className="h-4 w-4" />
-                </a>
+                </button>
                 <button
                   type="button"
                   onClick={onVendorClick}
@@ -252,12 +257,17 @@ export function Hero({
                   Produtos em Destaque
                 </h2>
               </div>
-              <a
-                href="#produtos"
+              <button
+                type="button"
+                onClick={() =>
+                  document
+                    .getElementById('produtos')
+                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }
                 className="text-xs font-semibold text-white/90 hover:text-[#FACC15] inline-flex items-center gap-1 transition-colors"
               >
                 Ver todos <ArrowRight className="h-3.5 w-3.5" />
-              </a>
+              </button>
             </div>
 
             {featuredProducts.length === 0 ? (
@@ -288,7 +298,9 @@ export function Hero({
                           <img
                             src={product.imageUrl || getDefaultCoverByCategory(product.category)}
                             alt={product.title}
+                            decoding="async"
                             onError={(e) => {
+                              e.currentTarget.onerror = null;
                               e.currentTarget.src = getDefaultCoverByCategory(product.category);
                             }}
                             className="w-full h-full object-cover hover:scale-105 transition-transform duration-300"

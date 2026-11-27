@@ -35,6 +35,8 @@ export function ProductCard({ product, onAddToCart, onSelectProduct }: ProductCa
         <img
           src={coverSrc}
           alt={product.title}
+          loading="lazy"
+          decoding="async"
           onError={() => setImgFailed(true)}
           className="object-cover w-full h-full group-hover:scale-105 transition-transform duration-300"
           referrerPolicy="no-referrer"

@@ -23,6 +23,7 @@ import {
 export interface BootstrapResult {
   configured: boolean;
   schemaMissing: boolean;
+  networkError?: boolean;
   products: Product[];
   registrations: UserRegistration[];
   currentUser: User | null;
@@ -400,9 +401,11 @@ export async function fetchMarketplaceBootstrap(): Promise<BootstrapResult> {
   } catch (err) {
     const msg =
       err instanceof Error ? err.message : 'Erro ao ligar ao Supabase.';
+    const schemaMissing = isSchemaMissingError(err);
     return {
       configured: true,
-      schemaMissing: isSchemaMissingError(err),
+      schemaMissing,
+      networkError: !schemaMissing,
       products: mockProducts,
       registrations: INITIAL_REGISTRATIONS,
       currentUser: null,

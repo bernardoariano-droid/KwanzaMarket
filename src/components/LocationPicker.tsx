@@ -32,6 +32,13 @@ function PlaceSearchControl({
   const map = useMap();
   const placesLib = useMapsLibrary('places');
   const containerRef = useRef<HTMLDivElement>(null);
+  const onPlacePickedRef = useRef(onPlacePicked);
+  const provinceRef = useRef(province);
+
+  useEffect(() => {
+    onPlacePickedRef.current = onPlacePicked;
+    provinceRef.current = province;
+  }, [onPlacePicked, province]);
 
   useEffect(() => {
     if (!placesLib || !containerRef.current) return;
@@ -67,8 +74,10 @@ function PlaceSearchControl({
               }
             }
             const labelText =
-              place.formattedAddress || place.displayName || `${province}, Angola`;
-            onPlacePicked(coords, labelText, place.id);
+              place.formattedAddress ||
+              place.displayName ||
+              `${provinceRef.current}, Angola`;
+            onPlacePickedRef.current(coords, labelText, place.id);
           }
         })
         .catch((err: unknown) => {
@@ -83,7 +92,7 @@ function PlaceSearchControl({
         containerRef.current.innerHTML = '';
       }
     };
-  }, [placesLib, map, province, onPlacePicked]);
+  }, [placesLib, map]);
 
   return (
     <div className="w-full">
@@ -248,7 +257,7 @@ export function LocationPicker({
             }}
           />
 
-          <div className={`w-full ${heightClassName} rounded-xl overflow-hidden border border-gray-300 relative`}>
+          <div className={`w-full ${heightClassName} rounded-xl overflow-hidden border border-gray-300 relative bg-[#E5ECE7]`}>
             <GoogleMap
               id={mapId}
               mapId="DEMO_MAP_ID"

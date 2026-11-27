@@ -845,6 +845,7 @@ export function CreatorDashboard({
                     src={product.imageUrl || getDefaultCoverByCategory(product.category)}
                     alt={product.title}
                     onError={(e) => {
+                      e.currentTarget.onerror = null;
                       e.currentTarget.src = getDefaultCoverByCategory(product.category);
                     }}
                     className="object-cover w-full h-full"

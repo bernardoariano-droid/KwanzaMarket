@@ -155,6 +155,7 @@ export function AffiliateDashboard({ userName, userId, products }: AffiliateDash
                       src={product.imageUrl || getDefaultCoverByCategory(product.category)}
                       alt={product.title}
                       onError={(e) => {
+                        e.currentTarget.onerror = null;
                         e.currentTarget.src = getDefaultCoverByCategory(product.category);
                       }}
                       className="w-full h-full object-cover"

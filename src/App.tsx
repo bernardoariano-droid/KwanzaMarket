@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { Header, AppView } from './components/Header';
 import { Hero } from './components/Hero';
@@ -81,28 +81,56 @@ export default function App() {
 
   const mapsApiKey = getGoogleMapsApiKey();
 
+  const inFlightSyncRef = useRef<Promise<void> | null>(null);
+  const activeUserEmailRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeUserEmailRef.current = currentUser?.email?.toLowerCase() ?? null;
+  }, [currentUser]);
+
   const syncWithSupabase = useCallback(async () => {
-    const res = await fetchMarketplaceBootstrap();
-    setSchemaMissing(res.schemaMissing);
-    setProducts(res.products);
-    setRegistrations(res.registrations);
-    setCurrentUser(res.currentUser);
-    setPurchasedItems(res.purchasedItems);
+    if (inFlightSyncRef.current) {
+      return inFlightSyncRef.current;
+    }
+
+    const job = (async () => {
+      const res = await fetchMarketplaceBootstrap();
+      if (res.networkError) {
+        return;
+      }
+      setSchemaMissing(res.schemaMissing);
+      setProducts(res.products);
+      setRegistrations(res.registrations);
+      setCurrentUser(res.currentUser);
+      setPurchasedItems(res.purchasedItems);
+    })().finally(() => {
+      inFlightSyncRef.current = null;
+    });
+
+    inFlightSyncRef.current = job;
+    return job;
   }, []);
 
   useEffect(() => {
     void syncWithSupabase();
 
     if (!supabase) return;
-    const { data: authListener } = supabase.auth.onAuthStateChange((event) => {
-      if (
-        event === 'SIGNED_IN' ||
-        event === 'SIGNED_OUT' ||
-        event === 'TOKEN_REFRESHED'
-      ) {
-        void syncWithSupabase();
+    const { data: authListener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (event === 'SIGNED_OUT') {
+          if (activeUserEmailRef.current !== null) {
+            void syncWithSupabase();
+          }
+          return;
+        }
+        if (event === 'SIGNED_IN') {
+          const nextEmail = session?.user?.email?.toLowerCase() ?? null;
+          if (nextEmail && nextEmail !== activeUserEmailRef.current) {
+            void syncWithSupabase();
+          }
+        }
       }
-    });
+    );
 
     return () => {
       authListener.subscription.unsubscribe();

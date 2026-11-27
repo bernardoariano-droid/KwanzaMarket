@@ -57,6 +57,11 @@ function MapPlaceSearch({
   const map = useMap();
   const placesLib = useMapsLibrary('places');
   const containerRef = useRef<HTMLDivElement>(null);
+  const onPlaceFoundRef = useRef(onPlaceFound);
+
+  useEffect(() => {
+    onPlaceFoundRef.current = onPlaceFound;
+  }, [onPlaceFound]);
 
   useEffect(() => {
     if (!placesLib || !containerRef.current) return;
@@ -91,7 +96,10 @@ function MapPlaceSearch({
                 map.setZoom(13);
               }
             }
-            onPlaceFound(coords, place.displayName || place.formattedAddress || 'Local pesquisado');
+            onPlaceFoundRef.current(
+              coords,
+              place.displayName || place.formattedAddress || 'Local pesquisado'
+            );
           }
         })
         .catch((err: unknown) => {
@@ -106,7 +114,7 @@ function MapPlaceSearch({
         containerRef.current.innerHTML = '';
       }
     };
-  }, [placesLib, map, onPlaceFound]);
+  }, [placesLib, map]);
 
   return (
     <div
@@ -134,20 +142,39 @@ function RoutePolylineOverlay({
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
   const polylinesRef = useRef<google.maps.Polyline[]>([]);
+  const onRouteComputedRef = useRef(onRouteComputed);
+  const onRouteErrorRef = useRef(onRouteError);
+
+  useEffect(() => {
+    onRouteComputedRef.current = onRouteComputed;
+    onRouteErrorRef.current = onRouteError;
+  }, [onRouteComputed, onRouteError]);
+
+  const originLat = origin?.lat ?? null;
+  const originLng = origin?.lng ?? null;
+  const destLat = destination?.lat ?? null;
+  const destLng = destination?.lng ?? null;
 
   useEffect(() => {
     polylinesRef.current.forEach((p) => p.setMap(null));
     polylinesRef.current = [];
 
-    if (!map || !routesLib || !origin || !destination) {
+    if (
+      !map ||
+      !routesLib ||
+      originLat === null ||
+      originLng === null ||
+      destLat === null ||
+      destLng === null
+    ) {
       return;
     }
 
     let cancelled = false;
 
     const request = {
-      origin: { lat: origin.lat, lng: origin.lng },
-      destination: { lat: destination.lat, lng: destination.lng },
+      origin: { lat: originLat, lng: originLng },
+      destination: { lat: destLat, lng: destLng },
       travelMode: 'DRIVING',
       fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
     };
@@ -166,8 +193,8 @@ function RoutePolylineOverlay({
       .then(({ routes }) => {
         if (cancelled) return;
         if (!routes || routes.length === 0) {
-          onRouteError('Não foi possível traçar rota rodoviária entre estes pontos.');
-          onRouteComputed(null);
+          onRouteErrorRef.current('Não foi possível traçar rota rodoviária entre estes pontos.');
+          onRouteComputedRef.current(null);
           return;
         }
         const primaryRoute = routes[0];
@@ -186,8 +213,8 @@ function RoutePolylineOverlay({
           map.fitBounds(primaryRoute.viewport);
         }
 
-        onRouteError(null);
-        onRouteComputed({
+        onRouteErrorRef.current(null);
+        onRouteComputedRef.current({
           targetId,
           targetName,
           distanceMeters: primaryRoute.distanceMeters ?? 0,
@@ -197,8 +224,8 @@ function RoutePolylineOverlay({
       .catch((err: unknown) => {
         if (cancelled) return;
         reportPossibleQuotaError(err);
-        onRouteError('Não foi possível calcular a rota neste momento.');
-        onRouteComputed(null);
+        onRouteErrorRef.current('Não foi possível calcular a rota neste momento.');
+        onRouteComputedRef.current(null);
       });
 
     return () => {
@@ -206,7 +233,7 @@ function RoutePolylineOverlay({
       polylinesRef.current.forEach((p) => p.setMap(null));
       polylinesRef.current = [];
     };
-  }, [map, routesLib, origin, destination, targetId, targetName, onRouteComputed, onRouteError]);
+  }, [map, routesLib, originLat, originLng, destLat, destLng, targetId, targetName]);
 
   return null;
 }
@@ -590,7 +617,7 @@ export function MarketplaceMapSection({
           {/* Interactive Google Map Canvas */}
           <div className="lg:col-span-8 relative">
             {!mapsUnavailable ? (
-              <div className="w-full h-[420px] lg:h-[520px] relative">
+              <div className="w-full h-[420px] lg:h-[520px] relative bg-[#E5ECE7]">
                 <GoogleMap
                   id="kwanza-marketplace-map"
                   mapId="DEMO_MAP_ID"

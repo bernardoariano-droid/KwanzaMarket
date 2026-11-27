@@ -387,7 +387,7 @@ export function AdminDashboard({
           </div>
 
           {!mapsUnavailable ? (
-            <div className="w-full h-[360px] relative">
+            <div className="w-full h-[360px] relative bg-[#E5ECE7]">
               <GoogleMap
                 id="admin-audit-map"
                 mapId="DEMO_MAP_ID"

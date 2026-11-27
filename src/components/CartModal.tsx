@@ -91,6 +91,7 @@ export function CartModal({
                           src={item.imageUrl || getDefaultCoverByCategory(item.category)}
                           alt={item.title}
                           onError={(e) => {
+                            e.currentTarget.onerror = null;
                             e.currentTarget.src = getDefaultCoverByCategory(item.category);
                           }}
                           className="h-full w-full object-cover"

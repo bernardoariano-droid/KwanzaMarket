@@ -11,17 +11,17 @@ export default defineConfig(({mode}) => {
       react(), 
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: ['icon.svg'],
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         },
         manifest: {
-          name: 'AngoMarket',
-          short_name: 'AngoMarket',
+          name: 'Kwanza Market',
+          short_name: 'Kwanza Market',
           description: 'O seu mercado digital em Angola',
-          theme_color: '#ea580c',
-          background_color: '#ffffff',
+          theme_color: '#15803D',
+          background_color: '#F4F7F5',
           display: 'standalone',
           icons: [
             {
@@ -34,6 +34,16 @@ export default defineConfig(({mode}) => {
         }
       })
     ],
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'lucide-react',
+        'motion/react',
+        '@supabase/supabase-js',
+        '@vis.gl/react-google-maps',
+      ],
+    },
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
       'process.env.GOOGLE_MAPS_API_KEY': JSON.stringify(

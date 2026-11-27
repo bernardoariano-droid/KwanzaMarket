@@ -165,6 +165,7 @@ export function StudentDashboard({
                     src={item.imageUrl || getDefaultCoverByCategory(item.category)}
                     alt={item.title}
                     onError={(e) => {
+                      e.currentTarget.onerror = null;
                       e.currentTarget.src = getDefaultCoverByCategory(item.category);
                     }}
                     className="object-cover w-full h-full"
