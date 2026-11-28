@@ -36,6 +36,7 @@ export function StudentDashboard({
       lng: ANGOLA_PROVINCE_COORDS.Luanda.lng,
       address: 'Luanda, Angola',
       province: 'Luanda',
+      municipality: 'Luanda',
     }
   );
   const [savedNotice, setSavedNotice] = useState(false);
@@ -62,7 +63,7 @@ export function StudentDashboard({
             Compras & Entregas Digitais
           </h2>
           <p className="text-sm text-[#525252] mt-1">
-            Bem-vindo, <span className="font-semibold text-[#141413]">{userName}</span>. Aceda aos seus ficheiros digitais e configure o seu ponto de entrega no Google Maps.
+            Bem-vindo, <span className="font-semibold text-[#141413]">{userName}</span>. Aceda aos seus ficheiros digitais e configure o seu endereço de entrega por província e município.
           </p>
         </div>
 
@@ -76,7 +77,7 @@ export function StudentDashboard({
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white border border-gray-300 text-xs font-bold text-gray-800 hover:border-[#15803D] transition-colors shrink-0"
           >
             <MapPin className="h-4 w-4 text-[#15803D]" />
-            {isEditingLocation ? 'Fechar Mapa de Entrega' : 'Minha Localização de Entrega'}
+            {isEditingLocation ? 'Fechar Endereço' : 'Minha Localização de Entrega'}
           </button>
         )}
       </div>
@@ -87,7 +88,7 @@ export function StudentDashboard({
           <div>
             <p className="font-bold">Cadastro pendente de autorização administrativa</p>
             <p className="mt-0.5 text-amber-800">
-              Pode atualizar a sua localização no mapa enquanto o administrador aprova o seu cadastro no Painel Administrativo.
+              Pode atualizar a sua província, município e morada enquanto o administrador aprova o seu cadastro no Painel Administrativo.
             </p>
           </div>
         </div>
@@ -98,10 +99,10 @@ export function StudentDashboard({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-lg font-bold text-gray-900">
-                Ponto de Entrega do Comprador (Google Maps)
+                Ponto de Entrega do Comprador (Província, Município e Endereço)
               </h3>
               <p className="text-xs text-gray-500">
-                Os vendedores autorizados podem localizar a sua morada para entregas rápidas em Angola.
+                Os vendedores autorizados utilizam a sua província, município e morada para entregas rápidas em Angola.
               </p>
             </div>
             <button
@@ -119,9 +120,7 @@ export function StudentDashboard({
           <LocationPicker
             value={buyerLocation}
             onChange={setBuyerLocation}
-            mapId="buyer-location-picker"
-            heightClassName="h-[250px]"
-            label="Endereço de Receção no Mapa"
+            label="Endereço de Receção"
           />
         </div>
       )}
@@ -129,7 +128,7 @@ export function StudentDashboard({
       {savedNotice && (
         <div className="mb-8 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold inline-flex items-center gap-2">
           <CheckCircle2 className="h-4 w-4 text-[#15803D]" />
-          Localização de entrega atualizada no mapa com sucesso.
+          Localização de entrega atualizada com sucesso.
         </div>
       )}
 
@@ -240,7 +239,10 @@ export function StudentDashboard({
                     {product.title}
                   </h4>
                   <p className="text-xs text-[#525252] mt-1 inline-flex items-center gap-1">
-                    <MapPin className="h-3 w-3" /> {product.province}
+                    <MapPin className="h-3 w-3" />{' '}
+                    {product.municipality
+                      ? `${product.municipality}, ${product.province}`
+                      : product.province}
                   </p>
                   <p className="mt-1.5 text-xs font-semibold text-emerald-700 inline-flex items-center gap-1 block">
                     <Package className="h-3.5 w-3.5" /> Pedido Confirmado

@@ -13,7 +13,6 @@ import {
   User as UserIcon,
   Store,
   ShieldCheck,
-  Navigation,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ProductCategory, User } from '../types';
@@ -157,10 +156,10 @@ export function Header({
               type="button"
               onClick={scrollToMap}
               className="hidden sm:inline-flex items-center gap-1.5 text-xs font-semibold text-gray-700 hover:text-[#15803D] border border-gray-200 hover:border-[#15803D] bg-gray-50 px-3 py-2 rounded-full transition-colors whitespace-nowrap"
-              title="Localizar vendedores e compradores no Google Maps"
+              title="Localizar vendedores e compradores por província e município"
             >
-              <Navigation className="h-3.5 w-3.5 text-[#15803D]" />
-              Mapa
+              <MapPin className="h-3.5 w-3.5 text-[#15803D]" />
+              Localidades
             </button>
 
             {currentView === 'store' && (
@@ -256,10 +255,10 @@ export function Header({
                     className="flex items-center gap-2 p-1 pr-2.5 rounded-full border border-gray-200 hover:border-[#15803D] bg-white transition-colors"
                   >
                     <span className="w-8 h-8 rounded-full bg-[#15803D] text-white text-xs font-bold flex items-center justify-center">
-                      {user.name.charAt(0).toUpperCase()}
+                      {(user.name || 'U').charAt(0).toUpperCase()}
                     </span>
                     <span className="text-xs font-semibold text-gray-800">
-                      {user.name.split(' ')[0]}
+                      {(user.name || 'Utilizador').split(' ')[0]}
                     </span>
                   </button>
 
@@ -443,8 +442,8 @@ export function Header({
                   }}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-3 text-xs font-bold text-[#15803D] bg-emerald-50 border border-emerald-200 rounded-xl"
                 >
-                  <Navigation className="h-4 w-4" />
-                  Mapa de Lojas
+                  <MapPin className="h-4 w-4" />
+                  Lojas por Província
                 </button>
                 <button
                   type="button"

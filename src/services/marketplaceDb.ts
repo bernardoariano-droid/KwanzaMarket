@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   ADMIN_EMAIL,
+  ANGOLA_PROVINCE_COORDS,
   INITIAL_REGISTRATIONS,
   mockProducts,
 } from '../data';
@@ -138,8 +139,8 @@ export function dbProductToProduct(row: DbProductRow): Product {
 
   return {
     id: row.id,
-    title: row.title,
-    description: row.description,
+    title: row.title || 'Produto',
+    description: row.description || '',
     price: Number(row.price) || 0,
     originalPrice:
       row.original_price !== null && row.original_price !== undefined
@@ -147,7 +148,7 @@ export function dbProductToProduct(row: DbProductRow): Product {
         : undefined,
     featured: row.featured ?? true,
     category,
-    subcategory: row.subcategory,
+    subcategory: row.subcategory || '',
     imageUrl: primaryImage,
     images: parsedImages.length > 0 ? parsedImages : [primaryImage],
     stock: Number(row.stock) || 0,
@@ -161,30 +162,31 @@ export function dbProductToProduct(row: DbProductRow): Product {
       ? (row.course_modules as CourseModule[])
       : undefined,
     videoUrl: row.video_url || undefined,
-    vendor: row.vendor,
+    vendor: row.vendor || 'Vendedor Kwanza',
     rating: Number(row.rating) || 0,
     reviews: Number(row.reviews) || 0,
   };
 }
 
 export function dbRegistrationToRegistration(row: DbRegistrationRow): UserRegistration {
+  const province = row.province || 'Luanda';
+  const fallbackCoords = ANGOLA_PROVINCE_COORDS[province] || ANGOLA_PROVINCE_COORDS.Luanda;
   return {
     id: row.id,
-    name: row.name,
+    name: row.name || 'Utilizador',
     email: row.email || '',
     phone: row.phone || undefined,
-    role: row.role,
+    role: row.role || 'aluno',
     vendorName: row.vendor_name || undefined,
     categoryFocus: row.category_focus || undefined,
     socialUrl: row.social_url || undefined,
-    status: row.status,
+    status: row.status || 'pending',
     location: {
-      lat: Number(row.lat) || -8.8383,
-      lng: Number(row.lng) || 13.2344,
-      address: row.address || 'Luanda, Angola',
-      province: row.province || 'Luanda',
+      lat: Number(row.lat) || fallbackCoords.lat,
+      lng: Number(row.lng) || fallbackCoords.lng,
+      address: row.address || `${province}, Angola`,
+      province,
       municipality: row.municipality || undefined,
-      placeId: row.place_id || undefined,
     },
     createdAt: row.created_at || new Date().toISOString(),
     reviewedAt: row.reviewed_at || undefined,
@@ -491,6 +493,8 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
   }
 
   const normalizedEmail = payload.email.trim().toLowerCase();
+  const provinceCoords =
+    ANGOLA_PROVINCE_COORDS[payload.location.province] || ANGOLA_PROVINCE_COORDS.Luanda;
   const { data, error } = await supabase.auth.signUp({
     email: normalizedEmail,
     password: payload.password,
@@ -502,12 +506,11 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
         vendor_name: payload.vendorName?.trim() || null,
         category_focus: payload.categoryFocus || null,
         social_url: payload.socialUrl?.trim() || null,
-        lat: payload.location.lat,
-        lng: payload.location.lng,
+        lat: payload.location.lat ?? provinceCoords.lat,
+        lng: payload.location.lng ?? provinceCoords.lng,
         address: payload.location.address,
         province: payload.location.province,
         municipality: payload.location.municipality || null,
-        place_id: payload.location.placeId || null,
       },
     },
   });
@@ -581,15 +584,17 @@ export async function updateRegistrationLocationInDb(
     return { ok: false, error: 'Supabase não configurado.' };
   }
 
+  const provinceCoords =
+    ANGOLA_PROVINCE_COORDS[location.province] || ANGOLA_PROVINCE_COORDS.Luanda;
+
   const { error } = await supabase
     .from('registrations')
     .update({
-      lat: location.lat,
-      lng: location.lng,
+      lat: location.lat ?? provinceCoords.lat,
+      lng: location.lng ?? provinceCoords.lng,
       address: location.address,
       province: location.province,
       municipality: location.municipality || null,
-      place_id: location.placeId || null,
     })
     .eq('id', regId);
 

@@ -1,14 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Map as GoogleMap,
-  AdvancedMarker,
-  Pin,
-  InfoWindow,
-  useMap,
-  useAdvancedMarkerRef,
-  useApiLoadingStatus,
-  APILoadingStatus,
-} from '@vis.gl/react-google-maps';
+import React, { useMemo, useState } from 'react';
 import {
   ShieldCheck,
   Clock,
@@ -22,12 +12,11 @@ import {
   Phone,
   Mail,
   RotateCcw,
-  Map as MapIcon,
   ArrowLeft,
+  Building2,
 } from 'lucide-react';
 import { RegistrationStatus, UserRegistration, UserRole } from '../types';
-import { ANGOLA_CENTER, getCategoryById } from '../data';
-import { getGoogleMapsApiKey } from '../utils/maps';
+import { ANGOLA_PROVINCES, getCategoryById } from '../data';
 
 interface AdminDashboardProps {
   adminName: string;
@@ -43,121 +32,6 @@ interface AdminDashboardProps {
 type StatusTab = 'pending' | 'approved' | 'rejected' | 'all';
 type RoleFilter = 'all' | 'vendedor' | 'aluno' | 'afiliado';
 
-function AdminMapPan({
-  target,
-}: {
-  target: { lat: number; lng: number } | null;
-}) {
-  const map = useMap();
-  useEffect(() => {
-    if (!map || !target) return;
-    map.panTo(target);
-    map.setZoom(13);
-  }, [map, target]);
-  return null;
-}
-
-function AdminMarker({
-  reg,
-  isSelected,
-  onSelect,
-  onApprove,
-  onReject,
-}: {
-  reg: UserRegistration;
-  isSelected: boolean;
-  onSelect: (id: string | null) => void;
-  onApprove: (id: string) => void;
-  onReject: (id: string) => void;
-}) {
-  const [markerRef, marker] = useAdvancedMarkerRef();
-
-  const pinColors =
-    reg.status === 'pending'
-      ? { bg: '#F59E0B', border: '#B45309', glyph: '#111827' }
-      : reg.status === 'rejected'
-      ? { bg: '#DC2626', border: '#7F1D1D', glyph: '#FFFFFF' }
-      : reg.role === 'vendedor'
-      ? { bg: '#15803D', border: '#0B4F24', glyph: '#FACC15' }
-      : { bg: '#2563EB', border: '#1E3A8A', glyph: '#FFFFFF' };
-
-  return (
-    <>
-      <AdvancedMarker
-        ref={markerRef}
-        position={{ lat: reg.location.lat, lng: reg.location.lng }}
-        onClick={() => onSelect(reg.id)}
-        title={reg.vendorName || reg.name}
-      >
-        <Pin
-          background={pinColors.bg}
-          borderColor={pinColors.border}
-          glyphColor={pinColors.glyph}
-          scale={isSelected ? 1.25 : 1}
-        />
-      </AdvancedMarker>
-
-      {isSelected && marker && (
-        <InfoWindow anchor={marker} maxWidth={280} onCloseClick={() => onSelect(null)}>
-          <div className="p-1 space-y-2 font-sans text-gray-900">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                {reg.role === 'vendedor'
-                  ? 'Vendedor'
-                  : reg.role === 'afiliado'
-                  ? 'Afiliado'
-                  : 'Comprador'}
-              </span>
-              <span
-                className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  reg.status === 'approved'
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : reg.status === 'rejected'
-                    ? 'bg-red-100 text-red-700'
-                    : 'bg-amber-100 text-amber-800'
-                }`}
-              >
-                {reg.status === 'approved'
-                  ? 'Autorizado'
-                  : reg.status === 'rejected'
-                  ? 'Rejeitado'
-                  : 'Pendente'}
-              </span>
-            </div>
-            <div>
-              <p className="font-bold text-sm">{reg.vendorName || reg.name}</p>
-              <p className="text-xs text-gray-600">{reg.email}</p>
-              <p className="text-xs text-gray-500 mt-1">
-                {reg.location.address} · {reg.location.province}
-              </p>
-            </div>
-            {reg.status !== 'approved' && (
-              <div className="flex gap-1.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onApprove(reg.id)}
-                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#15803D] text-white text-[11px] font-bold hover:bg-[#166534]"
-                >
-                  Autorizar
-                </button>
-                {reg.status === 'pending' && (
-                  <button
-                    type="button"
-                    onClick={() => onReject(reg.id)}
-                    className="px-2.5 py-1.5 rounded-lg bg-red-600 text-white text-[11px] font-bold hover:bg-red-700"
-                  >
-                    Rejeitar
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        </InfoWindow>
-      )}
-    </>
-  );
-}
-
 export function AdminDashboard({
   adminName,
   registrations,
@@ -166,21 +40,12 @@ export function AdminDashboard({
 }: AdminDashboardProps) {
   const [statusTab, setStatusTab] = useState<StatusTab>('pending');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
+  const [provinceFilter, setProvinceFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
-  const [showMap, setShowMap] = useState(true);
-  const [selectedMapId, setSelectedMapId] = useState<string | null>(null);
-  const [mapFocus, setMapFocus] = useState<{ lat: number; lng: number } | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [adminActionError, setAdminActionError] = useState<string | null>(null);
-
-  const hasApiKey = Boolean(getGoogleMapsApiKey());
-  const loadingStatus = useApiLoadingStatus();
-  const mapsUnavailable =
-    !hasApiKey ||
-    loadingStatus === APILoadingStatus.FAILED ||
-    loadingStatus === APILoadingStatus.AUTH_FAILURE;
 
   const nonAdminRegistrations = useMemo(
     () => registrations.filter((r) => r.role !== 'admin'),
@@ -201,6 +66,7 @@ export function AdminDashboard({
     return nonAdminRegistrations
       .filter((r) => statusTab === 'all' || r.status === statusTab)
       .filter((r) => roleFilter === 'all' || r.role === roleFilter)
+      .filter((r) => provinceFilter === 'all' || r.location.province === provinceFilter)
       .filter((r) => {
         if (!q) return true;
         return (
@@ -208,11 +74,12 @@ export function AdminDashboard({
           r.email.toLowerCase().includes(q) ||
           (r.vendorName && r.vendorName.toLowerCase().includes(q)) ||
           r.location.province.toLowerCase().includes(q) ||
+          (r.location.municipality || '').toLowerCase().includes(q) ||
           r.location.address.toLowerCase().includes(q)
         );
       })
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [nonAdminRegistrations, statusTab, roleFilter, searchTerm]);
+  }, [nonAdminRegistrations, statusTab, roleFilter, provinceFilter, searchTerm]);
 
   const roleBadge = (role: UserRole) => {
     switch (role) {
@@ -235,13 +102,6 @@ export function AdminDashboard({
           cls: 'bg-blue-100 text-blue-700',
         };
     }
-  };
-
-  const handleFocusOnMap = (reg: UserRegistration) => {
-    setShowMap(true);
-    setSelectedMapId(reg.id);
-    setMapFocus({ lat: reg.location.lat, lng: reg.location.lng });
-    document.getElementById('admin-mapa-geral')?.scrollIntoView({ behavior: 'smooth' });
   };
 
   const triggerStatusUpdate = async (
@@ -291,21 +151,12 @@ export function AdminDashboard({
             Painel Administrativo · Kwanza Market
           </p>
           <h1 className="font-display text-3xl font-extrabold text-gray-900 tracking-tight mt-0.5">
-            Autorização de Cadastros & Mapa
+            Autorização de Cadastros & Localidades
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Administrador ativo: <strong className="text-gray-900">{adminName}</strong>. Aprove ou rejeite cadastros de vendedores, compradores e afiliados verificando as localizações no Google Maps.
+            Administrador ativo: <strong className="text-gray-900">{adminName}</strong>. Aprove ou rejeite cadastros verificando província, município e endereço completo.
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setShowMap(!showMap)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full border border-gray-300 bg-white text-gray-800 text-xs font-bold hover:border-[#15803D] transition-colors shrink-0"
-        >
-          <MapIcon className="h-4 w-4 text-[#15803D]" />
-          {showMap ? 'Ocultar Mapa de Verificação' : 'Mostrar Mapa de Verificação'}
-        </button>
       </div>
 
       {/* KPI Cards */}
@@ -345,79 +196,15 @@ export function AdminDashboard({
 
         <div className="bg-white border border-gray-200 rounded-2xl p-5">
           <div className="flex items-center justify-between text-gray-600 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Total no Mapa</span>
+            <span className="text-xs font-bold uppercase tracking-wider">Total Registados</span>
             <MapPin className="h-4 w-4 text-[#15803D]" />
           </div>
           <p className="font-display text-3xl font-extrabold text-gray-900 tabular-nums">
             {counts.total}
           </p>
-          <p className="text-xs text-gray-500 mt-1">Contas geolocalizadas</p>
+          <p className="text-xs text-gray-500 mt-1">Com morada e província</p>
         </div>
       </div>
-
-      {/* Verification Google Map */}
-      {showMap && (
-        <div
-          id="admin-mapa-geral"
-          className="bg-white rounded-2xl border border-gray-200 overflow-hidden shadow-xs"
-        >
-          <div className="px-5 py-3.5 border-b border-gray-200 bg-[#F4F7F5] flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-display text-sm font-bold text-gray-900">
-                Mapa de Auditoria de Cadastros (Google Maps)
-              </h2>
-              <p className="text-xs text-gray-500">
-                Clique num marcador para ver detalhes e autorizar ou rejeitar diretamente.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-              <span className="inline-flex items-center gap-1.5 text-amber-800">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Pendente
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[#15803D]">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#15803D]" /> Vendedor Autorizado
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-blue-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-600" /> Comprador / Afiliado
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-red-700">
-                <span className="w-2.5 h-2.5 rounded-full bg-red-600" /> Rejeitado
-              </span>
-            </div>
-          </div>
-
-          {!mapsUnavailable ? (
-            <div className="w-full h-[360px] relative bg-[#E5ECE7]">
-              <GoogleMap
-                id="admin-audit-map"
-                mapId="DEMO_MAP_ID"
-                defaultCenter={ANGOLA_CENTER}
-                defaultZoom={6}
-                gestureHandling="greedy"
-                streetViewControl={false}
-                internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-                style={{ width: '100%', height: '100%' }}
-              >
-                <AdminMapPan target={mapFocus} />
-                {filteredList.map((reg) => (
-                  <AdminMarker
-                    key={reg.id}
-                    reg={reg}
-                    isSelected={selectedMapId === reg.id}
-                    onSelect={setSelectedMapId}
-                    onApprove={(id) => void triggerStatusUpdate(id, 'approved')}
-                    onReject={(id) => setRejectingId(id)}
-                  />
-                ))}
-              </GoogleMap>
-            </div>
-          ) : (
-            <div className="h-[220px] flex items-center justify-center text-sm text-gray-500 bg-gray-50 p-6 text-center">
-              Mapa de verificação indisponível no momento — consulte os endereços e coordenadas na lista abaixo.
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Filter Toolbar */}
       <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 space-y-4">
@@ -448,6 +235,20 @@ export function AdminDashboard({
 
           <div className="flex flex-wrap items-center gap-2.5">
             <select
+              value={provinceFilter}
+              onChange={(e) => setProvinceFilter(e.target.value)}
+              aria-label="Filtrar por província"
+              className="px-3.5 py-2 text-xs font-semibold border border-gray-300 rounded-full bg-white focus:outline-none focus:border-[#15803D]"
+            >
+              <option value="all">Todas Províncias</option>
+              {ANGOLA_PROVINCES.map((prov) => (
+                <option key={prov} value={prov}>
+                  {prov}
+                </option>
+              ))}
+            </select>
+
+            <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value as RoleFilter)}
               aria-label="Filtrar por tipo de conta"
@@ -465,7 +266,7 @@ export function AdminDashboard({
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Pesquisar nome, loja, província..."
+                placeholder="Pesquisar nome, município, endereço..."
                 className="pl-9 pr-4 py-2 text-xs border border-gray-300 rounded-full focus:outline-none focus:border-[#15803D] w-60"
               />
             </div>
@@ -548,8 +349,14 @@ export function AdminDashboard({
                             </span>
                           )}
                           <span className="inline-flex items-center gap-1 text-[#15803D] font-medium">
-                            <MapPin className="h-3.5 w-3.5" />
-                            {reg.location.address} ({reg.location.province})
+                            <Building2 className="h-3.5 w-3.5" />
+                            {reg.location.municipality
+                              ? `${reg.location.municipality}, ${reg.location.province}`
+                              : reg.location.province}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-gray-600">
+                            <MapPin className="h-3.5 w-3.5 text-gray-400" />
+                            {reg.location.address}
                           </span>
                         </div>
                         {reg.reviewNote && reg.status === 'rejected' && (
@@ -561,14 +368,6 @@ export function AdminDashboard({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => handleFocusOnMap(reg)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-gray-300 text-xs font-semibold text-gray-700 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
-                      >
-                        <MapPin className="h-3.5 w-3.5" />
-                        Ver no Mapa
-                      </button>
 
                       {reg.status !== 'approved' && (
                         <button

@@ -46,6 +46,7 @@ const DEFAULT_LOCATION: GeoLocation = {
   lng: ANGOLA_PROVINCE_COORDS.Luanda.lng,
   address: 'Luanda, Angola',
   province: 'Luanda',
+  municipality: 'Luanda',
 };
 
 export function AuthModal({
@@ -232,7 +233,7 @@ export function AuthModal({
     if (isRegistering) {
       switch (mode) {
         case 'register_aluno':
-          return 'Marque a sua localização no mapa e receba entregas em toda Angola.';
+          return 'Indique a sua província, município e endereço para receber entregas em Angola.';
         case 'register_vendedor':
           return 'Cadastre a sua loja e localização. Novos cadastros são autorizados pelo Admin.';
         case 'register_afiliado':
@@ -577,12 +578,10 @@ export function AuthModal({
                       <LocationPicker
                         value={location}
                         onChange={setLocation}
-                        mapId="auth-location-picker"
-                        heightClassName="h-[190px]"
                         label={
                           mode === 'register_vendedor'
-                            ? 'Localização da Loja no Google Maps'
-                            : 'Sua Localização no Google Maps'
+                            ? 'Localização da Loja (Província, Município e Endereço)'
+                            : 'Sua Localização (Província, Município e Endereço)'
                         }
                       />
                     )}

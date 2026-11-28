@@ -11,12 +11,11 @@ export type UserRole = 'aluno' | 'vendedor' | 'afiliado' | 'admin';
 export type RegistrationStatus = 'pending' | 'approved' | 'rejected';
 
 export interface GeoLocation {
-  lat: number;
-  lng: number;
-  address: string;
   province: string;
   municipality?: string;
-  placeId?: string;
+  address: string;
+  lat?: number;
+  lng?: number;
 }
 
 export interface DigitalFileAsset {

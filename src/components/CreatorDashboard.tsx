@@ -31,6 +31,7 @@ import {
   formatCurrency,
   formatFileSize,
   getCategoryById,
+  getMunicipalitiesByProvince,
   MARKETPLACE_CATEGORIES,
 } from '../data';
 import { getDefaultCoverByCategory } from '../assets/media';
@@ -68,6 +69,7 @@ export function CreatorDashboard({
       lng: ANGOLA_PROVINCE_COORDS.Luanda.lng,
       address: 'Luanda, Angola',
       province: 'Luanda',
+      municipality: 'Luanda',
     }
   );
   const [isWithdrawalModalOpen, setIsWithdrawalModalOpen] = useState(false);
@@ -306,7 +308,7 @@ export function CreatorDashboard({
               className="inline-flex items-center justify-center gap-2 bg-white border border-gray-300 text-gray-800 px-4 py-3 rounded-lg text-sm font-semibold hover:border-[#15803D] transition-colors"
             >
               <MapPin className="h-4 w-4 text-[#15803D]" />
-              {isEditingLocation ? 'Fechar Mapa' : 'Localização da Loja'}
+              {isEditingLocation ? 'Fechar Localização' : 'Localização da Loja'}
             </button>
           )}
           <button
@@ -351,9 +353,9 @@ export function CreatorDashboard({
 
       {isEditingLocation && onUpdateLocation && (
         <div className="mb-8 bg-white p-6 rounded-xl border border-[#E5E5E3] space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <h3 className="font-display text-lg font-bold text-[#141413]">
-              Atualizar Localização da Loja no Google Maps
+              Atualizar Localização da Loja (Província, Município e Endereço)
             </h3>
             <button
               type="button"
@@ -369,9 +371,7 @@ export function CreatorDashboard({
           <LocationPicker
             value={storeLocation}
             onChange={setStoreLocation}
-            mapId="vendor-store-location-picker"
-            heightClassName="h-[260px]"
-            label="Posição Exata da Loja"
+            label="Endereço Completo da Loja"
           />
         </div>
       )}
@@ -557,17 +557,23 @@ export function CreatorDashboard({
                       {!isDigital && (
                         <div>
                           <label className="block text-xs font-semibold uppercase tracking-wider text-[#525252] mb-1.5">
-                            Município / Bairro (Opcional)
+                            Município / Bairro / Endereço (Opcional)
                           </label>
                           <div className="relative">
                             <MapPin className="h-4 w-4 text-[#737373] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
                               type="text"
+                              list="creator-municipalities-list"
                               value={municipality}
                               onChange={(e) => setMunicipality(e.target.value)}
                               className="block w-full pl-10 pr-3.5 py-2.5 text-sm border border-[#D4D4D0] rounded-lg focus:outline-none focus:border-[#141413]"
                               placeholder="Ex: Talatona, Lobito, Lubango..."
                             />
+                            <datalist id="creator-municipalities-list">
+                              {getMunicipalitiesByProvince(province).map((mun) => (
+                                <option key={mun} value={mun} />
+                              ))}
+                            </datalist>
                           </div>
                         </div>
                       )}

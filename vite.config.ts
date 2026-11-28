@@ -42,18 +42,10 @@ export default defineConfig(({mode}) => {
         'lucide-react',
         'motion/react',
         '@supabase/supabase-js',
-        '@vis.gl/react-google-maps',
       ],
     },
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY || ''),
-      'process.env.GOOGLE_MAPS_API_KEY': JSON.stringify(
-        env.VITE_GOOGLE_MAPS_API_KEY ||
-          env.GOOGLE_MAPS_API_KEY ||
-          process.env.VITE_GOOGLE_MAPS_API_KEY ||
-          process.env.GOOGLE_MAPS_API_KEY ||
-          ''
-      ),
     },
     build: {
       chunkSizeWarningLimit: 700,
@@ -63,9 +55,6 @@ export default defineConfig(({mode}) => {
             if (id.includes('node_modules')) {
               if (id.includes('@supabase')) {
                 return 'supabase';
-              }
-              if (id.includes('@vis.gl/react-google-maps')) {
-                return 'google-maps';
               }
               if (id.includes('lucide-react') || id.includes('motion')) {
                 return 'ui-vendor';

@@ -67,6 +67,7 @@ export function CheckoutModal({
       lng: ANGOLA_PROVINCE_COORDS.Luanda.lng,
       address: 'Luanda, Angola',
       province: 'Luanda',
+      municipality: 'Luanda',
     }
   );
 
@@ -228,11 +229,17 @@ export function CheckoutModal({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs">
                           <p className="font-bold uppercase tracking-wider text-gray-500">
-                            Local de Entrega (Google Maps)
+                            Local de Entrega (Província, Município e Endereço)
                           </p>
                           <p className="text-sm font-semibold text-gray-900 mt-0.5 inline-flex items-center gap-1.5">
                             <MapPin className="h-3.5 w-3.5 text-[#15803D]" />
-                            {deliveryLocation.address} ({deliveryLocation.province})
+                            {[
+                              deliveryLocation.address,
+                              deliveryLocation.municipality,
+                              deliveryLocation.province,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
                           </p>
                         </div>
                         <button
@@ -240,7 +247,7 @@ export function CheckoutModal({
                           onClick={() => setShowDeliveryMap(!showDeliveryMap)}
                           className="text-xs font-bold text-[#15803D] hover:underline"
                         >
-                          {showDeliveryMap ? 'Ocultar Mapa' : 'Alterar no Mapa'}
+                          {showDeliveryMap ? 'Ocultar Endereço' : 'Alterar Endereço'}
                         </button>
                       </div>
 
@@ -251,9 +258,7 @@ export function CheckoutModal({
                             setDeliveryLocation(next);
                             if (onUpdateBuyerLocation) onUpdateBuyerLocation(next);
                           }}
-                          mapId="checkout-delivery-map"
-                          heightClassName="h-[190px]"
-                          label="Confirmar Ponto de Entrega"
+                          label="Confirmar Província, Município e Endereço de Entrega"
                         />
                       )}
                     </div>

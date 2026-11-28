@@ -1,5 +1,4 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
-import { APIProvider } from '@vis.gl/react-google-maps';
 import { Header, AppView } from './components/Header';
 import { Hero } from './components/Hero';
 import { RolesSection } from './components/RolesSection';
@@ -32,7 +31,6 @@ import {
   User,
   UserRegistration,
 } from './types';
-import { getGoogleMapsApiKey } from './utils/maps';
 import { supabase } from './lib/supabase';
 import {
   createProductInDb,
@@ -77,9 +75,6 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentView, setCurrentView] = useState<AppView>('store');
   const [purchasedItems, setPurchasedItems] = useState<Product[]>([]);
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
-
-  const mapsApiKey = getGoogleMapsApiKey();
 
   const inFlightSyncRef = useRef<Promise<void> | null>(null);
   const activeUserEmailRef = useRef<string | null>(null);
@@ -136,16 +131,6 @@ export default function App() {
       authListener.subscription.unsubscribe();
     };
   }, [syncWithSupabase]);
-
-  useEffect(() => {
-    const handleQuotaExceeded = () => {
-      setQuotaExceeded(true);
-    };
-    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
-    return () => {
-      window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
-    };
-  }, []);
 
   const pendingRegistrationsCount = useMemo(
     () =>
@@ -411,11 +396,12 @@ export default function App() {
     const base = products.filter((product) => {
       const matchesSearch =
         !query ||
-        product.title.toLowerCase().includes(query) ||
-        product.description.toLowerCase().includes(query) ||
-        product.subcategory.toLowerCase().includes(query) ||
-        product.province.toLowerCase().includes(query) ||
-        product.vendor.toLowerCase().includes(query);
+        (product.title || '').toLowerCase().includes(query) ||
+        (product.description || '').toLowerCase().includes(query) ||
+        (product.subcategory || '').toLowerCase().includes(query) ||
+        (product.province || '').toLowerCase().includes(query) ||
+        (product.municipality || '').toLowerCase().includes(query) ||
+        (product.vendor || '').toLowerCase().includes(query);
 
       const matchesCategory =
         activeCategory === 'all' || product.category === activeCategory;
@@ -467,25 +453,8 @@ export default function App() {
     Boolean(selectedVendorFilter) ||
     onlyOffers;
 
-  const content = (
+  return (
     <div className="min-h-screen bg-[#F4F7F5] text-gray-900 font-sans flex flex-col">
-      {quotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-[70] shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
-        </div>
-      )}
-
       {schemaMissing && (
         <SupabaseSetupBanner onRetryConnection={syncWithSupabase} />
       )}
@@ -765,7 +734,7 @@ export default function App() {
               )}
             </section>
 
-            {/* Interactive Google Maps Section for Sellers & Buyers */}
+            {/* National Directory by Province, Municipality & Address */}
             <MarketplaceMapSection
               registrations={registrations}
               products={products}
@@ -877,19 +846,4 @@ export default function App() {
       />
     </div>
   );
-
-  if (mapsApiKey) {
-    return (
-      <APIProvider
-        apiKey={mapsApiKey}
-        language="pt"
-        region="AO"
-        libraries={['places', 'marker', 'routes']}
-      >
-        {content}
-      </APIProvider>
-    );
-  }
-
-  return content;
 }
