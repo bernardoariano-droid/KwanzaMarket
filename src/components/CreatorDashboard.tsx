@@ -21,6 +21,10 @@ import {
   Phone,
   MessageCircle,
   ExternalLink,
+  Pencil,
+  RefreshCw,
+  AlertTriangle,
+  Scale,
 } from 'lucide-react';
 import {
   CourseModule,
@@ -37,10 +41,15 @@ import {
   DIGITAL_LOCATION_LABEL,
   formatCurrency,
   formatFileSize,
+  formatStockWithUnit,
   formatTelHref,
+  formatUnitLabel,
   formatWhatsAppHref,
   getCategoryById,
   getMunicipalitiesByProvince,
+  getSuggestedUnitForProduct,
+  getUnitsForCategory,
+  isFractionalUnit,
   MARKETPLACE_CATEGORIES,
 } from '../data';
 import { getDefaultCoverByCategory } from '../assets/media';
@@ -57,6 +66,10 @@ interface CreatorDashboardProps {
   onAddProduct: (
     product: Omit<Product, 'id' | 'vendor' | 'rating' | 'reviews'>
   ) => Promise<{ ok: boolean; error?: string } | void>;
+  onUpdateProduct?: (
+    productId: string,
+    updates: { stock: number; stockUnit?: string; price?: number }
+  ) => Promise<{ ok: boolean; error?: string } | void>;
   registrationStatus?: RegistrationStatus;
   location?: GeoLocation;
   onUpdateLocation?: (location: GeoLocation) => Promise<void> | void;
@@ -69,6 +82,7 @@ export function CreatorDashboard({
   vendorWhatsapp,
   products,
   onAddProduct,
+  onUpdateProduct,
   registrationStatus = 'approved',
   location,
   onUpdateLocation,
@@ -99,8 +113,25 @@ export function CreatorDashboard({
     MARKETPLACE_CATEGORIES[0].subcategories[0]
   );
   const [stock, setStock] = useState('10');
+  const [stockUnit, setStockUnit] = useState<string>(
+    getSuggestedUnitForProduct('tecnologia', MARKETPLACE_CATEGORIES[0].subcategories[0])
+  );
+  const [customStockUnit, setCustomStockUnit] = useState('');
   const [province, setProvince] = useState('Luanda');
   const [municipality, setMunicipality] = useState('');
+
+  // Inline product stock/unit update state
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editStockValue, setEditStockValue] = useState<string>('0');
+  const [editStockUnit, setEditStockUnit] = useState<string>('unidade');
+  const [editCustomUnit, setEditCustomUnit] = useState<string>('');
+  const [editPriceValue, setEditPriceValue] = useState<string>('0');
+  const [updatingProductId, setUpdatingProductId] = useState<string | null>(null);
+  const [productUpdateFeedback, setProductUpdateFeedback] = useState<{
+    productId: string;
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
 
   // Photographs (uploaded files + optional URL)
   const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
@@ -139,15 +170,138 @@ export function CreatorDashboard({
 
   const currentCategoryDef = getCategoryById(category);
   const isDigital = category === 'produtos_digitais';
+  const categoryUnitOptions = getUnitsForCategory(category);
+  const effectiveUnit =
+    stockUnit === '__custom__' ? customStockUnit.trim() : stockUnit.trim();
 
   const handleCategoryChange = (nextCategory: ProductCategory) => {
     setCategory(nextCategory);
     const def = getCategoryById(nextCategory);
-    setSubcategory(def.subcategories[0] || '');
+    const nextSub = def.subcategories[0] || '';
+    setSubcategory(nextSub);
+    setStockUnit(getSuggestedUnitForProduct(nextCategory, nextSub));
+    setCustomStockUnit('');
     if (nextCategory === 'produtos_digitais') {
       setProvince(DIGITAL_LOCATION_LABEL);
     } else if (province === DIGITAL_LOCATION_LABEL) {
       setProvince('Luanda');
+    }
+  };
+
+  const handleSubcategoryChange = (nextSub: string) => {
+    setSubcategory(nextSub);
+    if (category !== 'produtos_digitais') {
+      setStockUnit(getSuggestedUnitForProduct(category, nextSub));
+      setCustomStockUnit('');
+    }
+  };
+
+  const openInlineStockEditor = (product: Product) => {
+    const units = getUnitsForCategory(product.category);
+    const currentUnit =
+      product.stockUnit ||
+      getSuggestedUnitForProduct(product.category, product.subcategory);
+    const matchesPreset = units.some(
+      (u) => u.id.toLowerCase() === currentUnit.toLowerCase()
+    );
+    setEditingProductId(product.id);
+    setEditStockValue(String(product.stock));
+    setEditPriceValue(String(product.price));
+    if (matchesPreset) {
+      setEditStockUnit(
+        units.find((u) => u.id.toLowerCase() === currentUnit.toLowerCase())!.id
+      );
+      setEditCustomUnit('');
+    } else {
+      setEditStockUnit('__custom__');
+      setEditCustomUnit(currentUnit);
+    }
+    setProductUpdateFeedback(null);
+  };
+
+  const handleQuickAdjustStock = async (product: Product, delta: number) => {
+    if (!onUpdateProduct || product.category === 'produtos_digitais') return;
+    const currentUnit =
+      product.stockUnit ||
+      getSuggestedUnitForProduct(product.category, product.subcategory);
+    const stepSize = isFractionalUnit(currentUnit) ? (delta > 0 ? 0.5 : -0.5) : delta;
+    const nextStock = Math.max(0, Number((Number(product.stock) + stepSize).toFixed(2)));
+    setUpdatingProductId(product.id);
+    setProductUpdateFeedback(null);
+    try {
+      const res = await onUpdateProduct(product.id, {
+        stock: nextStock,
+        stockUnit: currentUnit,
+      });
+      if (res && !res.ok) {
+        setProductUpdateFeedback({
+          productId: product.id,
+          type: 'error',
+          message: res.error || 'Falha ao atualizar o stock.',
+        });
+      } else {
+        setProductUpdateFeedback({
+          productId: product.id,
+          type: 'success',
+          message: `Actualizado: ${formatStockWithUnit(nextStock, currentUnit, product.category)}`,
+        });
+      }
+    } finally {
+      setUpdatingProductId(null);
+    }
+  };
+
+  const handleSaveInlineProductUpdate = async (
+    e: React.FormEvent,
+    product: Product
+  ) => {
+    e.preventDefault();
+    if (!onUpdateProduct) return;
+    const resolvedUnit =
+      editStockUnit === '__custom__' ? editCustomUnit.trim() : editStockUnit.trim();
+    if (!resolvedUnit) {
+      setProductUpdateFeedback({
+        productId: product.id,
+        type: 'error',
+        message: 'Indique a unidade de medida.',
+      });
+      return;
+    }
+    const parsedStock = Math.max(0, Number(editStockValue));
+    const parsedPrice = Math.max(0, Number(editPriceValue));
+    if (Number.isNaN(parsedStock)) {
+      setProductUpdateFeedback({
+        productId: product.id,
+        type: 'error',
+        message: 'Quantidade inválida.',
+      });
+      return;
+    }
+
+    setUpdatingProductId(product.id);
+    setProductUpdateFeedback(null);
+    try {
+      const res = await onUpdateProduct(product.id, {
+        stock: parsedStock,
+        stockUnit: resolvedUnit,
+        price: Number.isNaN(parsedPrice) ? product.price : parsedPrice,
+      });
+      if (res && !res.ok) {
+        setProductUpdateFeedback({
+          productId: product.id,
+          type: 'error',
+          message: res.error || 'Erro ao guardar actualização.',
+        });
+        return;
+      }
+      setEditingProductId(null);
+      setProductUpdateFeedback({
+        productId: product.id,
+        type: 'success',
+        message: `Stock actualizado: ${formatStockWithUnit(parsedStock, resolvedUnit, product.category)}`,
+      });
+    } finally {
+      setUpdatingProductId(null);
     }
   };
 
@@ -268,6 +422,21 @@ export function CreatorDashboard({
         }
       }
 
+      if (!isDigital) {
+        if (!effectiveUnit) {
+          setPublishError(
+            'Para produtos físicos, selecione ou escreva a unidade de medida (ex: kg, saco, caixa, unidade).'
+          );
+          setIsPublishing(false);
+          return;
+        }
+        if (stock === '' || Number(stock) < 0 || Number.isNaN(Number(stock))) {
+          setPublishError('Indique uma quantidade válida em stock para o produto físico.');
+          setIsPublishing(false);
+          return;
+        }
+      }
+
       const res = await onAddProduct({
         title: title.trim(),
         description: description.trim(),
@@ -277,6 +446,7 @@ export function CreatorDashboard({
         imageUrl: primaryCover,
         images: combinedPhotos.length > 0 ? combinedPhotos : [primaryCover],
         stock: isDigital ? 9999 : Math.max(0, Number(stock) || 0),
+        stockUnit: isDigital ? 'digital' : effectiveUnit,
         province: isDigital ? province : province || 'Luanda',
         municipality: !isDigital && municipality.trim() ? municipality.trim() : undefined,
         digitalFile: finalDigitalFile,
@@ -304,8 +474,11 @@ export function CreatorDashboard({
       setDescription('');
       setPrice('');
       setCategory('tecnologia');
-      setSubcategory(MARKETPLACE_CATEGORIES[0].subcategories[0]);
+      const firstSub = MARKETPLACE_CATEGORIES[0].subcategories[0];
+      setSubcategory(firstSub);
       setStock('10');
+      setStockUnit(getSuggestedUnitForProduct('tecnologia', firstSub));
+      setCustomStockUnit('');
       setProvince('Luanda');
       setMunicipality('');
       setUploadedPhotos([]);
@@ -645,7 +818,7 @@ export function CreatorDashboard({
                         </label>
                         <select
                           value={subcategory}
-                          onChange={(e) => setSubcategory(e.target.value)}
+                          onChange={(e) => handleSubcategoryChange(e.target.value)}
                           className="block w-full px-3.5 py-2.5 text-sm border border-[#D4D4D0] rounded-lg focus:outline-none focus:border-[#141413] bg-white"
                         >
                           {currentCategoryDef.subcategories.map((sub) => (
@@ -674,7 +847,7 @@ export function CreatorDashboard({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
                         <label className="block text-xs font-semibold uppercase tracking-wider text-[#525252] mb-1.5">
-                          Preço (Kz / AOA)
+                          Preço (Kz / AOA){!isDigital && effectiveUnit ? ` · por ${effectiveUnit}` : ''}
                         </label>
                         <input
                           type="number"
@@ -687,27 +860,83 @@ export function CreatorDashboard({
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-semibold uppercase tracking-wider text-[#525252] mb-1.5">
-                          {isDigital ? 'Disponibilidade' : 'Stock Disponível (Unidades)'}
-                        </label>
-                        {isDigital ? (
+                      {isDigital ? (
+                        <div>
+                          <label className="block text-xs font-semibold uppercase tracking-wider text-[#525252] mb-1.5">
+                            Disponibilidade
+                          </label>
                           <div className="px-3.5 py-2.5 text-sm border border-[#E5E5E3] bg-[#FAFAF8] rounded-lg text-[#15803D] font-medium">
                             Entrega Digital Automática (Ilimitado)
                           </div>
-                        ) : (
+                        </div>
+                      ) : (
+                        <div>
+                          <label className="block text-xs font-semibold uppercase tracking-wider text-[#525252] mb-1.5">
+                            Quantidade em Stock
+                          </label>
                           <input
                             type="number"
                             required
                             min="0"
+                            step={isFractionalUnit(effectiveUnit) ? 'any' : '1'}
                             value={stock}
                             onChange={(e) => setStock(e.target.value)}
                             className="block w-full px-3.5 py-2.5 text-sm border border-[#D4D4D0] rounded-lg focus:outline-none focus:border-[#141413] tabular-nums"
-                            placeholder="10"
+                            placeholder="Ex: 25"
                           />
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </div>
+
+                    {!isDigital && (
+                      <div className="rounded-xl border border-emerald-200 bg-[#F4F7F5] p-4 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="text-xs font-bold uppercase tracking-wider text-[#15803D] inline-flex items-center gap-1.5">
+                            <Scale className="h-3.5 w-3.5" />
+                            Unidade de Medida ({currentCategoryDef.shortLabel})
+                          </label>
+                          <span className="text-[11px] font-semibold text-gray-600 tabular-nums">
+                            Stock a registar:{' '}
+                            <strong className="text-gray-900">
+                              {effectiveUnit
+                                ? formatStockWithUnit(Number(stock) || 0, effectiveUnit, category)
+                                : 'selecione a unidade'}
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <select
+                            required
+                            value={stockUnit}
+                            onChange={(e) => setStockUnit(e.target.value)}
+                            className="block w-full px-3.5 py-2.5 text-sm border border-[#D4D4D0] rounded-lg bg-white focus:outline-none focus:border-[#15803D]"
+                          >
+                            {categoryUnitOptions.map((unit) => (
+                              <option key={unit.id} value={unit.id}>
+                                {unit.label}
+                              </option>
+                            ))}
+                            <option value="__custom__">Outra unidade de medida...</option>
+                          </select>
+
+                          {stockUnit === '__custom__' ? (
+                            <input
+                              type="text"
+                              required
+                              value={customStockUnit}
+                              onChange={(e) => setCustomStockUnit(e.target.value)}
+                              className="block w-full px-3.5 py-2.5 text-sm border border-[#D4D4D0] rounded-lg bg-white focus:outline-none focus:border-[#15803D]"
+                              placeholder="Ex: saco 50kg, grade 24, balde 5L"
+                            />
+                          ) : (
+                            <div className="px-3.5 py-2.5 text-xs text-gray-600 bg-white/80 border border-emerald-100 rounded-lg flex items-center">
+                              Unidade selecionada conforme a natureza de <strong className="ml-1 text-gray-800">{subcategory}</strong>.
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div>
@@ -1001,9 +1230,46 @@ export function CreatorDashboard({
       </AnimatePresence>
 
       <div>
-        <h3 className="font-display text-lg font-bold text-[#141413] mb-5 tabular-nums">
-          Os Seus Produtos ({products.length})
-        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <h3 className="font-display text-lg font-bold text-[#141413] tabular-nums">
+            Os Seus Produtos ({products.length})
+          </h3>
+          {products.some((p) => p.category !== 'produtos_digitais') && (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#15803D] bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+              <RefreshCw className="h-3.5 w-3.5" />
+              Actualize o stock sempre que vender ou repor mercadoria
+            </span>
+          )}
+        </div>
+
+        {(() => {
+          const physicalProducts = products.filter(
+            (p) => p.category !== 'produtos_digitais'
+          );
+          const outOfStockCount = physicalProducts.filter((p) => p.stock <= 0).length;
+          const lowStockCount = physicalProducts.filter(
+            (p) => p.stock > 0 && p.stock <= 5
+          ).length;
+
+          if (physicalProducts.length > 0 && (outOfStockCount > 0 || lowStockCount > 0)) {
+            return (
+              <div className="mb-5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 flex items-start gap-2.5 text-xs text-amber-950">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-bold">Atenção à disponibilidade da loja: </span>
+                  {outOfStockCount > 0 && (
+                    <span>{outOfStockCount} produto(s) esgotado(s). </span>
+                  )}
+                  {lowStockCount > 0 && (
+                    <span>{lowStockCount} produto(s) com stock reduzido (≤ 5). </span>
+                  )}
+                  Actualize a quantidade e unidade de medida diretamente nos cartões abaixo.
+                </div>
+              </div>
+            );
+          }
+          return null;
+        })()}
 
         {products.length === 0 ? (
           <div className="text-center py-16 bg-white rounded-xl border border-dashed border-[#D4D4D0]">
@@ -1016,44 +1282,230 @@ export function CreatorDashboard({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-            {products.map((product) => (
-              <div
-                key={product.id}
-                className="bg-white rounded-xl border border-[#E5E5E3] overflow-hidden flex flex-col"
-              >
-                <div className="aspect-[4/3] overflow-hidden bg-[#F2F0EC]">
-                  <img
-                    src={product.imageUrl || getDefaultCoverByCategory(product.category)}
-                    alt={product.title}
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      e.currentTarget.src = getDefaultCoverByCategory(product.category);
-                    }}
-                    className="object-cover w-full h-full"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-                <div className="p-4 flex flex-col flex-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#737373] mb-1 truncate">
-                    {product.subcategory} · {product.province}
-                  </p>
-                  <h4 className="font-display text-base font-semibold text-[#141413] line-clamp-2 leading-snug">
-                    {product.title}
-                  </h4>
-                  <div className="mt-auto pt-3 flex items-center justify-between text-xs border-t border-[#F2F0EC]">
-                    <span className="text-sm font-bold text-[#141413] tabular-nums">
-                      {formatCurrency(product.price)}
-                    </span>
-                    <span className="text-[#525252] tabular-nums">
-                      {product.category === 'produtos_digitais'
-                        ? 'Digital'
-                        : `Stock: ${product.stock}`}
-                    </span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {products.map((product) => {
+              const isProdDigital = product.category === 'produtos_digitais';
+              const isEditingThis = editingProductId === product.id;
+              const isUpdatingThis = updatingProductId === product.id;
+              const resolvedProdUnit =
+                product.stockUnit ||
+                getSuggestedUnitForProduct(product.category, product.subcategory);
+              const prodUnitOptions = getUnitsForCategory(product.category);
+              const feedback =
+                productUpdateFeedback?.productId === product.id
+                  ? productUpdateFeedback
+                  : null;
+
+              return (
+                <div
+                  key={product.id}
+                  className="bg-white rounded-xl border border-[#E5E5E3] overflow-hidden flex flex-col"
+                >
+                  <div className="relative aspect-[4/3] overflow-hidden bg-[#F2F0EC]">
+                    <img
+                      src={product.imageUrl || getDefaultCoverByCategory(product.category)}
+                      alt={product.title}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = getDefaultCoverByCategory(product.category);
+                      }}
+                      className="object-cover w-full h-full"
+                      referrerPolicy="no-referrer"
+                    />
+                    {!isProdDigital && (
+                      <span
+                        className={`absolute top-2.5 left-2.5 px-2.5 py-1 rounded-full text-[11px] font-bold shadow-xs tabular-nums ${
+                          product.stock <= 0
+                            ? 'bg-red-600 text-white'
+                            : product.stock <= 5
+                            ? 'bg-amber-400 text-gray-900'
+                            : 'bg-white/95 text-[#15803D] border border-emerald-200'
+                        }`}
+                      >
+                        {product.stock <= 0
+                          ? 'Esgotado (0)'
+                          : formatStockWithUnit(
+                              product.stock,
+                              resolvedProdUnit,
+                              product.category
+                            )}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-4 flex flex-col flex-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#737373] mb-1 truncate">
+                      {product.subcategory} · {product.province}
+                    </p>
+                    <h4 className="font-display text-base font-semibold text-[#141413] line-clamp-2 leading-snug">
+                      {product.title}
+                    </h4>
+
+                    <div className="mt-3 pt-3 flex items-center justify-between text-xs border-t border-[#F2F0EC]">
+                      <span className="text-sm font-bold text-[#141413] tabular-nums">
+                        {formatCurrency(product.price)}
+                        {!isProdDigital && (
+                          <span className="text-[11px] font-normal text-gray-500 ml-1">
+                            / {formatUnitLabel(resolvedProdUnit, 1)}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[#525252] font-semibold tabular-nums">
+                        {isProdDigital
+                          ? 'Digital'
+                          : formatStockWithUnit(
+                              product.stock,
+                              resolvedProdUnit,
+                              product.category
+                            )}
+                      </span>
+                    </div>
+
+                    {!isProdDigital && onUpdateProduct && (
+                      <div className="mt-3 pt-3 border-t border-gray-100 space-y-2.5">
+                        {isEditingThis ? (
+                          <form
+                            onSubmit={(e) => handleSaveInlineProductUpdate(e, product)}
+                            className="space-y-2.5 bg-[#F4F7F5] p-3 rounded-lg border border-emerald-200"
+                          >
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                  Quantidade
+                                </label>
+                                <input
+                                  type="number"
+                                  required
+                                  min="0"
+                                  step={
+                                    isFractionalUnit(
+                                      editStockUnit === '__custom__'
+                                        ? editCustomUnit
+                                        : editStockUnit
+                                    )
+                                      ? 'any'
+                                      : '1'
+                                  }
+                                  value={editStockValue}
+                                  onChange={(e) => setEditStockValue(e.target.value)}
+                                  className="w-full px-2.5 py-1.5 text-xs font-bold border border-gray-300 rounded-md bg-white tabular-nums focus:outline-none focus:border-[#15803D]"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                  Unidade
+                                </label>
+                                <select
+                                  value={editStockUnit}
+                                  onChange={(e) => setEditStockUnit(e.target.value)}
+                                  className="w-full px-2 py-1.5 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:border-[#15803D]"
+                                >
+                                  {prodUnitOptions.map((u) => (
+                                    <option key={u.id} value={u.id}>
+                                      {u.id}
+                                    </option>
+                                  ))}
+                                  <option value="__custom__">Outra...</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            {editStockUnit === '__custom__' && (
+                              <input
+                                type="text"
+                                required
+                                value={editCustomUnit}
+                                onChange={(e) => setEditCustomUnit(e.target.value)}
+                                placeholder="Unidade (ex: saco 50kg)"
+                                className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:border-[#15803D]"
+                              />
+                            )}
+
+                            <div>
+                              <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                                Preço (Kz)
+                              </label>
+                              <input
+                                type="number"
+                                required
+                                min="0"
+                                value={editPriceValue}
+                                onChange={(e) => setEditPriceValue(e.target.value)}
+                                className="w-full px-2.5 py-1.5 text-xs border border-gray-300 rounded-md bg-white tabular-nums focus:outline-none focus:border-[#15803D]"
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="submit"
+                                disabled={isUpdatingThis}
+                                className="flex-1 py-1.5 rounded-md bg-[#15803D] text-white text-xs font-bold hover:bg-[#166534] disabled:opacity-60"
+                              >
+                                {isUpdatingThis ? 'A guardar...' : 'Guardar'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isUpdatingThis}
+                                onClick={() => setEditingProductId(null)}
+                                className="px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-gray-700 text-xs font-semibold"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </form>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="inline-flex items-center border border-gray-200 rounded-lg overflow-hidden bg-[#FAFAF8]">
+                              <button
+                                type="button"
+                                disabled={isUpdatingThis || product.stock <= 0}
+                                onClick={() => handleQuickAdjustStock(product, -1)}
+                                className="px-2.5 py-1 text-xs font-bold text-gray-700 hover:bg-gray-200 disabled:opacity-40"
+                                title="Reduzir stock"
+                              >
+                                −
+                              </button>
+                              <span className="px-2 text-[11px] font-bold text-gray-800 tabular-nums">
+                                {Number(product.stock)} {formatUnitLabel(resolvedProdUnit, Number(product.stock))}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={isUpdatingThis}
+                                onClick={() => handleQuickAdjustStock(product, 1)}
+                                className="px-2.5 py-1 text-xs font-bold text-gray-700 hover:bg-gray-200 disabled:opacity-40"
+                                title="Aumentar stock"
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => openInlineStockEditor(product)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#15803D]/10 text-[#15803D] text-xs font-bold hover:bg-[#15803D] hover:text-white transition-colors"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Atualizar
+                            </button>
+                          </div>
+                        )}
+
+                        {feedback && (
+                          <p
+                            className={`text-[11px] font-semibold ${
+                              feedback.type === 'error' ? 'text-red-600' : 'text-[#15803D]'
+                            }`}
+                          >
+                            {feedback.message}
+                          </p>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

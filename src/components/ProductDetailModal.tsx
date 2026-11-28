@@ -18,9 +18,12 @@ import { Product, UserRegistration } from '../types';
 import {
   formatCurrency,
   formatFileSize,
+  formatStockWithUnit,
   formatTelHref,
+  formatUnitLabel,
   formatWhatsAppHref,
   getCategoryById,
+  getSuggestedUnitForProduct,
 } from '../data';
 import { getDefaultCoverByCategory } from '../assets/media';
 
@@ -57,6 +60,9 @@ export function ProductDetailModal({
   const isDigital = product.category === 'produtos_digitais';
   const isOutOfStock = !isDigital && product.stock <= 0;
   const maxQty = isDigital ? 99 : Math.max(1, product.stock);
+  const resolvedUnit =
+    product.stockUnit ||
+    getSuggestedUnitForProduct(product.category, product.subcategory);
 
   const galleryImages =
     product.images && product.images.length > 0
@@ -171,7 +177,7 @@ export function ProductDetailModal({
                     <span>
                       Stock disponível:{' '}
                       <strong className="text-gray-900 tabular-nums">
-                        {product.stock} unidade(s)
+                        {formatStockWithUnit(product.stock, resolvedUnit, product.category)}
                       </strong>
                     </span>
                   </div>
@@ -269,7 +275,7 @@ export function ProductDetailModal({
                   ? 'Disponível para entrega automática após pagamento'
                   : isOutOfStock
                   ? 'Temporariamente esgotado'
-                  : `${product.stock} unidade(s) em stock`}
+                  : `${formatStockWithUnit(product.stock, resolvedUnit, product.category)} em stock`}
               </div>
 
               <p className="mt-5 text-sm text-gray-600 leading-relaxed whitespace-pre-line">
@@ -280,7 +286,7 @@ export function ProductDetailModal({
                 {!isOutOfStock && (
                   <div className="flex items-center justify-between border border-gray-200 rounded-xl px-4 py-2.5">
                     <span className="text-xs font-bold uppercase tracking-wider text-gray-500">
-                      Quantidade
+                      Quantidade{!isDigital ? ` (${formatUnitLabel(resolvedUnit, quantity)})` : ''}
                     </span>
                     <div className="flex items-center gap-3">
                       <button

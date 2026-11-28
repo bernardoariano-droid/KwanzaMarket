@@ -40,6 +40,7 @@ import {
   fetchMarketplaceBootstrap,
   placeOrderInDb,
   signOutFromSupabase,
+  updateProductInDb,
   updateRegistrationLocationInDb,
   updateRegistrationStatusInDb,
 } from './services/marketplaceDb';
@@ -513,6 +514,50 @@ export default function App() {
     return { ok: true };
   };
 
+  const handleUpdateProduct = async (
+    productId: string,
+    updates: { stock: number; stockUnit?: string; price?: number }
+  ) => {
+    if (schemaMissing) {
+      return {
+        ok: false,
+        error: 'Execute o script SQL no Supabase antes de atualizar produtos.',
+      };
+    }
+    if (!currentUser) {
+      return {
+        ok: false,
+        error: 'Inicie sessão como vendedor para atualizar o stock.',
+      };
+    }
+
+    const res = await updateProductInDb(productId, updates);
+    if (!res.ok || !res.product) {
+      return { ok: false, error: res.error };
+    }
+
+    const updatedProduct = res.product;
+    setProducts((prev) =>
+      prev.map((item) => (item.id === productId ? updatedProduct : item))
+    );
+    setSelectedProduct((prev) =>
+      prev && prev.id === productId ? updatedProduct : prev
+    );
+    setCartItems((prev) =>
+      prev.map((item) =>
+        item.id === productId
+          ? {
+              ...item,
+              stock: updatedProduct.stock,
+              stockUnit: updatedProduct.stockUnit,
+              price: updatedProduct.price,
+            }
+          : item
+      )
+    );
+    return { ok: true };
+  };
+
   const handleSelectVendorFromMap = (vendorName: string) => {
     setSelectedVendorFilter(vendorName);
     updateStoreUrlQuery(vendorName);
@@ -657,6 +702,7 @@ export default function App() {
                 (p) => p.vendor === (currentUser.vendorName || currentUser.name)
               )}
               onAddProduct={handleAddProduct}
+              onUpdateProduct={handleUpdateProduct}
               registrationStatus={currentUser.status}
               location={currentUser.location}
               onUpdateLocation={handleUpdateUserLocation}

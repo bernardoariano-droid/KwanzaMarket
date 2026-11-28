@@ -51,6 +51,8 @@ export interface Product {
   imageUrl: string;
   images?: string[];
   stock: number;
+  stockUnit?: string;
+  updatedAt?: string;
   province: string;
   municipality?: string;
   digitalFile?: DigitalFileAsset;

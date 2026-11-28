@@ -2,6 +2,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   ADMIN_EMAIL,
   ANGOLA_PROVINCE_COORDS,
+  getSuggestedUnitForProduct,
   INITIAL_REGISTRATIONS,
   mockProducts,
 } from '../data';
@@ -59,7 +60,8 @@ interface DbProductRow {
   subcategory: string;
   image_url: string;
   images?: unknown;
-  stock: number;
+  stock: number | string;
+  stock_unit?: string | null;
   province: string;
   municipality?: string | null;
   digital_file?: unknown;
@@ -68,6 +70,7 @@ interface DbProductRow {
   vendor: string;
   rating?: number | string | null;
   reviews?: number | null;
+  updated_at?: string | null;
 }
 
 interface DbRegistrationRow {
@@ -130,6 +133,45 @@ function resolveProductImage(rawUrl: string | null | undefined, category: Produc
   return cleaned;
 }
 
+const PRODUCT_UNITS_CACHE_KEY = 'kwanza_product_units_v1';
+
+function readCachedProductUnits(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PRODUCT_UNITS_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCachedProductUnit(productId: string, stockUnit?: string) {
+  if (typeof window === 'undefined' || !productId || !stockUnit) return;
+  try {
+    const current = readCachedProductUnits();
+    current[productId] = stockUnit;
+    window.localStorage.setItem(PRODUCT_UNITS_CACHE_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function isMissingColumnError(err: unknown, columnName?: string): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { code?: string; message?: string; details?: string; hint?: string };
+  const msg = `${e.message || ''} ${e.details || ''} ${e.hint || ''}`.toLowerCase();
+  const isColErr =
+    e.code === 'PGRST204' ||
+    e.code === '42703' ||
+    msg.includes('could not find the') ||
+    msg.includes('column') ||
+    msg.includes('schema cache');
+  if (!columnName) return isColErr;
+  return isColErr && msg.includes(columnName.toLowerCase());
+}
+
 export function dbProductToProduct(row: DbProductRow): Product {
   const category = row.category;
   const primaryImage = resolveProductImage(row.image_url, category);
@@ -138,6 +180,13 @@ export function dbProductToProduct(row: DbProductRow): Product {
         .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
         .map((url) => resolveProductImage(url, category))
     : [];
+  const cachedUnits = readCachedProductUnits();
+  const seedMatch = mockProducts.find((item) => item.id === row.id);
+  const resolvedUnit =
+    (row.stock_unit && row.stock_unit.trim()) ||
+    cachedUnits[row.id] ||
+    seedMatch?.stockUnit ||
+    getSuggestedUnitForProduct(category, row.subcategory);
 
   return {
     id: row.id,
@@ -154,6 +203,8 @@ export function dbProductToProduct(row: DbProductRow): Product {
     imageUrl: primaryImage,
     images: parsedImages.length > 0 ? parsedImages : [primaryImage],
     stock: Number(row.stock) || 0,
+    stockUnit: category === 'produtos_digitais' ? 'digital' : resolvedUnit,
+    updatedAt: row.updated_at || undefined,
     province: row.province || 'Luanda',
     municipality: row.municipality || undefined,
     digitalFile:
@@ -559,6 +610,9 @@ export function translateAuthError(message: string): string {
   if (lower.includes('is invalid') && lower.includes('email')) {
     return 'Endereço de email inválido. Verifique o formato do email utilizado.';
   }
+  if (lower.includes('invalid api key') || lower.includes('no api key found')) {
+    return 'Chave da API do Supabase inválida ou desatualizada. Verifique VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY nas variáveis de ambiente e faça redeploy.';
+  }
   if (lower.includes('rate limit') || lower.includes('too many requests')) {
     return 'Muitas tentativas em pouco tempo. Aguarde alguns segundos.';
   }
@@ -808,32 +862,59 @@ export async function createProductInDb(
     sellerRegId = reg?.id || null;
   }
 
-  const { data, error } = await supabase
+  const resolvedUnit =
+    product.category === 'produtos_digitais'
+      ? 'digital'
+      : (product.stockUnit || getSuggestedUnitForProduct(product.category, product.subcategory)).trim();
+
+  const basePayload = {
+    seller_reg_id: sellerRegId,
+    seller_auth_id: authUserId,
+    title: product.title,
+    description: product.description,
+    price: product.price,
+    original_price: product.originalPrice ?? null,
+    featured: true,
+    category: product.category,
+    subcategory: product.subcategory,
+    image_url: product.imageUrl,
+    images: product.images || [product.imageUrl],
+    stock: product.stock,
+    province: product.province,
+    municipality: product.municipality || null,
+    digital_file: product.digitalFile || null,
+    course_modules: product.courseModules || null,
+    video_url: product.videoUrl || null,
+    vendor: seller.vendorName || seller.name,
+    rating: 0,
+    reviews: 0,
+  };
+
+  let { data, error } = await supabase
     .from('products')
     .insert({
-      seller_reg_id: sellerRegId,
-      seller_auth_id: authUserId,
-      title: product.title,
-      description: product.description,
-      price: product.price,
-      original_price: product.originalPrice ?? null,
-      featured: true,
-      category: product.category,
-      subcategory: product.subcategory,
-      image_url: product.imageUrl,
-      images: product.images || [product.imageUrl],
-      stock: product.stock,
-      province: product.province,
-      municipality: product.municipality || null,
-      digital_file: product.digitalFile || null,
-      course_modules: product.courseModules || null,
-      video_url: product.videoUrl || null,
-      vendor: seller.vendorName || seller.name,
-      rating: 0,
-      reviews: 0,
+      ...basePayload,
+      stock_unit: resolvedUnit,
     })
     .select('*')
     .single();
+
+  if (error && (isMissingColumnError(error, 'stock_unit') || error.code === '22P02')) {
+    const fallbackPayload: Record<string, unknown> = { ...basePayload };
+    if (!isMissingColumnError(error, 'stock_unit')) {
+      fallbackPayload.stock_unit = resolvedUnit;
+    }
+    if (error.code === '22P02') {
+      fallbackPayload.stock = Math.max(0, Math.round(Number(product.stock) || 0));
+    }
+    const retry = await supabase
+      .from('products')
+      .insert(fallbackPayload)
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     const msg =
@@ -843,9 +924,92 @@ export async function createProductInDb(
     return { ok: false, error: msg };
   }
 
+  const createdProduct = dbProductToProduct(data as DbProductRow);
+  createdProduct.stockUnit = resolvedUnit;
+  saveCachedProductUnit(createdProduct.id, resolvedUnit);
+
   return {
     ok: true,
-    product: dbProductToProduct(data as DbProductRow),
+    product: createdProduct,
+  };
+}
+
+export async function updateProductInDb(
+  productId: string,
+  updates: {
+    stock: number;
+    stockUnit?: string;
+    price?: number;
+  }
+): Promise<{ ok: boolean; product?: Product; error?: string }> {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+
+  const cleanStock = Math.max(0, Number(updates.stock) || 0);
+  const cleanUnit = updates.stockUnit?.trim() || undefined;
+  const nowIso = new Date().toISOString();
+
+  const fullPatch: Record<string, unknown> = {
+    stock: cleanStock,
+    updated_at: nowIso,
+  };
+  if (cleanUnit) {
+    fullPatch.stock_unit = cleanUnit;
+  }
+  if (typeof updates.price === 'number' && !Number.isNaN(updates.price) && updates.price >= 0) {
+    fullPatch.price = updates.price;
+  }
+
+  let { data, error } = await supabase
+    .from('products')
+    .update(fullPatch)
+    .eq('id', productId)
+    .select('*')
+    .single();
+
+  if (
+    error &&
+    (isMissingColumnError(error, 'stock_unit') ||
+      isMissingColumnError(error, 'updated_at') ||
+      error.code === '22P02')
+  ) {
+    const fallbackPatch: Record<string, unknown> = {
+      stock: error.code === '22P02' ? Math.max(0, Math.round(cleanStock)) : cleanStock,
+    };
+    if (typeof fullPatch.price === 'number') {
+      fallbackPatch.price = fullPatch.price;
+    }
+    const retry = await supabase
+      .from('products')
+      .update(fallbackPatch)
+      .eq('id', productId)
+      .select('*')
+      .single();
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error || !data) {
+    const msg =
+      error?.code === '42501'
+        ? 'Sem permissão para atualizar este produto no Supabase. Re-execute o script SQL para atualizar as políticas.'
+        : error?.message || 'Não foi possível atualizar o stock no Supabase.';
+    return { ok: false, error: msg };
+  }
+
+  const updated = dbProductToProduct(data as DbProductRow);
+  if (cleanUnit) {
+    updated.stockUnit = cleanUnit;
+    saveCachedProductUnit(updated.id, cleanUnit);
+  }
+  if (!updated.updatedAt) {
+    updated.updatedAt = nowIso;
+  }
+
+  return {
+    ok: true,
+    product: updated,
   };
 }
 
@@ -880,6 +1044,7 @@ export async function placeOrderInDb(params: {
     videoUrl: item.videoUrl,
     description: item.description,
     stock: item.stock,
+    stockUnit: item.stockUnit,
     rating: item.rating,
     reviews: item.reviews,
   }));

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ShoppingCart, Star, MapPin } from 'lucide-react';
 import { Product } from '../types';
-import { formatCurrency } from '../data';
+import { formatCurrency, formatStockWithUnit } from '../data';
 import { getDefaultCoverByCategory } from '../assets/media';
 
 interface ProductCardProps {
@@ -97,7 +97,7 @@ export function ProductCard({ product, onAddToCart, onSelectProduct }: ProductCa
               ? 'Entrega automática'
               : isOutOfStock
               ? 'Esgotado'
-              : `Stock: ${product.stock}`}
+              : `Stock: ${formatStockWithUnit(product.stock, product.stockUnit, product.category)}`}
           </span>
         </div>
 

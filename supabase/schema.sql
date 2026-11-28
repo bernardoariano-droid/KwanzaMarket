@@ -57,7 +57,8 @@ CREATE TABLE IF NOT EXISTS public.products (
   subcategory TEXT NOT NULL,
   image_url TEXT NOT NULL,
   images JSONB NOT NULL DEFAULT '[]'::jsonb,
-  stock INTEGER NOT NULL DEFAULT 1 CHECK (stock >= 0),
+  stock NUMERIC(14, 2) NOT NULL DEFAULT 1 CHECK (stock >= 0),
+  stock_unit TEXT NOT NULL DEFAULT 'unidade',
   province TEXT NOT NULL DEFAULT 'Luanda',
   municipality TEXT,
   digital_file JSONB,
@@ -66,8 +67,16 @@ CREATE TABLE IF NOT EXISTS public.products (
   vendor TEXT NOT NULL,
   rating NUMERIC(3, 2) NOT NULL DEFAULT 0,
   reviews INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS stock_unit TEXT NOT NULL DEFAULT 'unidade';
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.products
+  ALTER COLUMN stock TYPE NUMERIC(14, 2);
 
 -- 3. Tabela de Pedidos / Compras
 CREATE TABLE IF NOT EXISTS public.orders (
@@ -223,7 +232,7 @@ AS $$
 DECLARE
   v_item JSONB;
   v_product public.products%ROWTYPE;
-  v_qty INTEGER;
+  v_qty NUMERIC(14, 2);
   v_total NUMERIC(14, 2) := 0;
   v_order_code TEXT;
   v_reg_id TEXT;
@@ -239,7 +248,7 @@ BEGIN
 
   FOR v_item IN SELECT * FROM jsonb_array_elements(p_items)
   LOOP
-    v_qty := GREATEST(1, COALESCE((v_item ->> 'quantity')::integer, 1));
+    v_qty := GREATEST(0.01, COALESCE((v_item ->> 'quantity')::numeric, 1));
     SELECT * INTO v_product
     FROM public.products
     WHERE id = (v_item ->> 'id')
@@ -375,8 +384,28 @@ CREATE POLICY "products_owner_or_admin_update"
   ON public.products
   FOR UPDATE
   TO authenticated
-  USING (seller_auth_id = auth.uid() OR public.is_kwanza_admin())
-  WITH CHECK (seller_auth_id = auth.uid() OR public.is_kwanza_admin());
+  USING (
+    seller_auth_id = auth.uid()
+    OR public.is_kwanza_admin()
+    OR EXISTS (
+      SELECT 1 FROM public.registrations r
+      WHERE (r.auth_user_id = auth.uid() OR lower(r.email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        AND r.role = 'vendedor'
+        AND r.status = 'approved'
+        AND (r.id = seller_reg_id OR lower(coalesce(r.vendor_name, r.name)) = lower(vendor))
+    )
+  )
+  WITH CHECK (
+    seller_auth_id = auth.uid()
+    OR public.is_kwanza_admin()
+    OR EXISTS (
+      SELECT 1 FROM public.registrations r
+      WHERE (r.auth_user_id = auth.uid() OR lower(r.email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+        AND r.role = 'vendedor'
+        AND r.status = 'approved'
+        AND (r.id = seller_reg_id OR lower(coalesce(r.vendor_name, r.name)) = lower(vendor))
+    )
+  );
 
 DROP POLICY IF EXISTS "products_owner_or_admin_delete" ON public.products;
 CREATE POLICY "products_owner_or_admin_delete"
@@ -435,13 +464,14 @@ SET whatsapp = COALESCE(public.registrations.whatsapp, EXCLUDED.whatsapp);
 
 INSERT INTO public.products (
   id, seller_reg_id, title, description, price, original_price, featured,
-  category, subcategory, image_url, images, stock, province, municipality,
+  category, subcategory, image_url, images, stock, stock_unit, province, municipality,
   vendor, rating, reviews
 ) VALUES
-  ('km-tec-01', 'reg-vend-01', 'Kit Smartphone 128GB & Auscultadores Studio', 'Smartphone Android 128GB desbloqueado acompanhado de auscultadores sem fios de alta definição. Garantia nacional e entrega imediata em Luanda.', 245000, 290000, true, 'tecnologia', 'Smartphones e Tablets', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 14, 'Luanda', 'Talatona', 'TechBanda Angola', 4.9, 38),
-  ('km-agr-02', 'reg-vend-02', 'Cesta de Hortícolas Frescas & Café do Planalto', 'Cabaz colhido na hora com mangas frescas, ginguba/gindungo, folhas verdes selecionadas e café torrado artesanal de produção 100% angolana.', 12500, NULL, true, 'agropecuaria', 'Frutas e Hortícolas Frescas', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 30, 'Huambo', 'Huambo Centro', 'Fazenda Planalto', 4.8, 52),
-  ('km-mod-03', 'reg-vend-03', 'Conjunto Linho Natural, Mocassins & Mala Tote', 'Peças selecionadas com corte clássico em linho respirável, calçado em pele entrançada e mala estruturada ideal para o clima angolano.', 28000, 34000, true, 'vestuario_moda', 'Moda Masculina', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 18, 'Benguela', 'Lobito', 'Atelier Atlântico', 4.7, 24),
-  ('km-cos-04', 'reg-vend-04', 'Kit Sérum Botânico & Creme Hidratante Natural', 'Conjunto completo de cuidados com a pele com óleo sérum em frasco âmbar, manteiga corporal nutritiva e pente artesanal em madeira.', 32000, NULL, true, 'cosmetica_higiene', 'Cuidados com a Pele', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 22, 'Luanda', 'Maianga', 'Essência Tropical AO', 4.9, 41),
-  ('km-com-05', 'reg-vend-05', 'Conjunto Cozinha Cerâmica & Chaleira Inox', 'Panela em cerâmica fosca de alta durabilidade, chaleira em aço inoxidável com pega em madeira e panos de linho para cozinha moderna.', 46000, 58000, true, 'comercio_geral', 'Casa, Cozinha e Electrodomésticos', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 9, 'Huíla', 'Lubango', 'Casa Huíla', 4.8, 19),
-  ('km-dig-06', 'reg-vend-06', 'Curso Completo de Comércio Digital em Angola + E-book', 'Formação prática em vídeo com guia em PDF incluído sobre vendas online, pagamentos em Kwanzas e gestão de negócios locais. Entrega automática imediata.', 18000, 36000, true, 'produtos_digitais', 'Cursos', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 9999, 'Nacional (Entrega Digital)', NULL, 'Academia Kwanza', 5.0, 64)
-ON CONFLICT (id) DO NOTHING;
+  ('km-tec-01', 'reg-vend-01', 'Kit Smartphone 128GB & Auscultadores Studio', 'Smartphone Android 128GB desbloqueado acompanhado de auscultadores sem fios de alta definição. Garantia nacional e entrega imediata em Luanda.', 245000, 290000, true, 'tecnologia', 'Smartphones e Tablets', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 14, 'kit', 'Luanda', 'Talatona', 'TechBanda Angola', 4.9, 38),
+  ('km-agr-02', 'reg-vend-02', 'Cesta de Hortícolas Frescas & Café do Planalto', 'Cabaz colhido na hora com mangas frescas, ginguba/gindungo, folhas verdes selecionadas e café torrado artesanal de produção 100% angolana.', 12500, NULL, true, 'agropecuaria', 'Frutas e Hortícolas Frescas', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 30, 'cesta', 'Huambo', 'Huambo Centro', 'Fazenda Planalto', 4.8, 52),
+  ('km-mod-03', 'reg-vend-03', 'Conjunto Linho Natural, Mocassins & Mala Tote', 'Peças selecionadas com corte clássico em linho respirável, calçado em pele entrançada e mala estruturada ideal para o clima angolano.', 28000, 34000, true, 'vestuario_moda', 'Moda Masculina', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 18, 'conjunto', 'Benguela', 'Lobito', 'Atelier Atlântico', 4.7, 24),
+  ('km-cos-04', 'reg-vend-04', 'Kit Sérum Botânico & Creme Hidratante Natural', 'Conjunto completo de cuidados com a pele com óleo sérum em frasco âmbar, manteiga corporal nutritiva e pente artesanal em madeira.', 32000, NULL, true, 'cosmetica_higiene', 'Cuidados com a Pele', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 22, 'kit', 'Luanda', 'Maianga', 'Essência Tropical AO', 4.9, 41),
+  ('km-com-05', 'reg-vend-05', 'Conjunto Cozinha Cerâmica & Chaleira Inox', 'Panela em cerâmica fosca de alta durabilidade, chaleira em aço inoxidável com pega em madeira e panos de linho para cozinha moderna.', 46000, 58000, true, 'comercio_geral', 'Casa, Cozinha e Electrodomésticos', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 9, 'conjunto', 'Huíla', 'Lubango', 'Casa Huíla', 4.8, 19),
+  ('km-dig-06', 'reg-vend-06', 'Curso Completo de Comércio Digital em Angola + E-book', 'Formação prática em vídeo com guia em PDF incluído sobre vendas online, pagamentos em Kwanzas e gestão de negócios locais. Entrega automática imediata.', 18000, 36000, true, 'produtos_digitais', 'Cursos', '/assets/aistudio/AngoMerket_bfd7d2dd.png', '[]'::jsonb, 9999, 'digital', 'Nacional (Entrega Digital)', NULL, 'Academia Kwanza', 5.0, 64)
+ON CONFLICT (id) DO UPDATE
+SET stock_unit = COALESCE(NULLIF(public.products.stock_unit, ''), EXCLUDED.stock_unit);

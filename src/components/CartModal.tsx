@@ -1,7 +1,11 @@
 import React from 'react';
 import { X, Trash2, Plus, Minus, ShoppingCart, ArrowRight } from 'lucide-react';
 import { CartItem } from '../types';
-import { formatCurrency } from '../data';
+import {
+  formatCurrency,
+  formatUnitLabel,
+  getSuggestedUnitForProduct,
+} from '../data';
 import { getDefaultCoverByCategory } from '../assets/media';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -130,6 +134,16 @@ export function CartModal({
                             </button>
                             <span className="px-2.5 text-xs font-bold text-gray-900 tabular-nums">
                               {item.quantity}
+                              {item.category !== 'produtos_digitais'
+                                ? ` ${formatUnitLabel(
+                                    item.stockUnit ||
+                                      getSuggestedUnitForProduct(
+                                        item.category,
+                                        item.subcategory
+                                      ),
+                                    item.quantity
+                                  )}`
+                                : ''}
                             </span>
                             <button
                               type="button"

@@ -15,6 +15,7 @@ export const mockProducts: Product[] = [
     imageUrl: STORE_MEDIA.tecnologia,
     images: [STORE_MEDIA.tecnologia, STORE_MEDIA.heroStorefront],
     stock: 14,
+    stockUnit: 'kit',
     province: 'Luanda',
     municipality: 'Talatona',
     vendor: 'TechBanda Angola',
@@ -33,6 +34,7 @@ export const mockProducts: Product[] = [
     imageUrl: STORE_MEDIA.agropecuaria,
     images: [STORE_MEDIA.agropecuaria],
     stock: 30,
+    stockUnit: 'cesta',
     province: 'Huambo',
     municipality: 'Huambo Centro',
     vendor: 'Fazenda Planalto',
@@ -52,6 +54,7 @@ export const mockProducts: Product[] = [
     imageUrl: STORE_MEDIA.vestuario_moda,
     images: [STORE_MEDIA.vestuario_moda],
     stock: 18,
+    stockUnit: 'conjunto',
     province: 'Benguela',
     municipality: 'Lobito',
     vendor: 'Atelier Atlântico',
@@ -70,6 +73,7 @@ export const mockProducts: Product[] = [
     imageUrl: STORE_MEDIA.cosmetica_higiene,
     images: [STORE_MEDIA.cosmetica_higiene],
     stock: 22,
+    stockUnit: 'kit',
     province: 'Luanda',
     municipality: 'Maianga',
     vendor: 'Essência Tropical AO',
@@ -89,6 +93,7 @@ export const mockProducts: Product[] = [
     imageUrl: STORE_MEDIA.comercio_geral,
     images: [STORE_MEDIA.comercio_geral],
     stock: 9,
+    stockUnit: 'conjunto',
     province: 'Huíla',
     municipality: 'Lubango',
     vendor: 'Casa Huíla',
@@ -210,6 +215,186 @@ export const MARKETPLACE_CATEGORIES: CategoryDefinition[] = [
     ],
   },
 ];
+
+export interface ProductUnitOption {
+  id: string;
+  label: string;
+  plural: string;
+  allowDecimals?: boolean;
+}
+
+export const PRODUCT_UNITS_BY_CATEGORY: Record<
+  Exclude<ProductCategory, 'produtos_digitais'>,
+  ProductUnitOption[]
+> = {
+  tecnologia: [
+    { id: 'unidade', label: 'Unidade', plural: 'unidades' },
+    { id: 'kit', label: 'Kit / Conjunto', plural: 'kits' },
+    { id: 'caixa', label: 'Caixa', plural: 'caixas' },
+    { id: 'par', label: 'Par', plural: 'pares' },
+    { id: 'metro', label: 'Metro (m)', plural: 'metros', allowDecimals: true },
+    { id: 'embalagem', label: 'Embalagem', plural: 'embalagens' },
+  ],
+  agropecuaria: [
+    { id: 'kg', label: 'Quilograma (kg)', plural: 'kg', allowDecimals: true },
+    { id: 'saco', label: 'Saco', plural: 'sacos' },
+    { id: 'caixa', label: 'Caixa', plural: 'caixas' },
+    { id: 'cesta', label: 'Cesta / Cabaz', plural: 'cestas' },
+    { id: 'molho', label: 'Molho / Feixe', plural: 'molhos' },
+    { id: 'dúzia', label: 'Dúzia', plural: 'dúzias' },
+    { id: 'litro', label: 'Litro (L)', plural: 'litros', allowDecimals: true },
+    { id: 'frasco', label: 'Frasco / Pote', plural: 'frascos' },
+    { id: 'g', label: 'Grama (g)', plural: 'g', allowDecimals: true },
+    { id: 'tonelada', label: 'Tonelada (t)', plural: 'toneladas', allowDecimals: true },
+    { id: 'unidade', label: 'Unidade', plural: 'unidades' },
+  ],
+  comercio_geral: [
+    { id: 'unidade', label: 'Unidade', plural: 'unidades' },
+    { id: 'caixa', label: 'Caixa', plural: 'caixas' },
+    { id: 'embalagem', label: 'Embalagem / Pacote', plural: 'embalagens' },
+    { id: 'kg', label: 'Quilograma (kg)', plural: 'kg', allowDecimals: true },
+    { id: 'litro', label: 'Litro (L)', plural: 'litros', allowDecimals: true },
+    { id: 'saco', label: 'Saco', plural: 'sacos' },
+    { id: 'fardo', label: 'Fardo / Grade', plural: 'fardos' },
+    { id: 'conjunto', label: 'Conjunto', plural: 'conjuntos' },
+    { id: 'par', label: 'Par', plural: 'pares' },
+    { id: 'metro', label: 'Metro (m)', plural: 'metros', allowDecimals: true },
+    { id: 'dúzia', label: 'Dúzia', plural: 'dúzias' },
+  ],
+  cosmetica_higiene: [
+    { id: 'frasco', label: 'Frasco / Tubo', plural: 'frascos' },
+    { id: 'unidade', label: 'Unidade', plural: 'unidades' },
+    { id: 'ml', label: 'Mililitro (ml)', plural: 'ml', allowDecimals: true },
+    { id: 'litro', label: 'Litro (L)', plural: 'litros', allowDecimals: true },
+    { id: 'embalagem', label: 'Embalagem / Pacote', plural: 'embalagens' },
+    { id: 'kit', label: 'Kit / Conjunto', plural: 'kits' },
+    { id: 'caixa', label: 'Caixa', plural: 'caixas' },
+    { id: 'g', label: 'Grama (g)', plural: 'g', allowDecimals: true },
+  ],
+  vestuario_moda: [
+    { id: 'peça', label: 'Peça', plural: 'peças' },
+    { id: 'par', label: 'Par (Calçado / Meias)', plural: 'pares' },
+    { id: 'conjunto', label: 'Conjunto', plural: 'conjuntos' },
+    { id: 'metro', label: 'Metro (Tecido / Pano)', plural: 'metros', allowDecimals: true },
+    { id: 'unidade', label: 'Unidade', plural: 'unidades' },
+    { id: 'caixa', label: 'Caixa', plural: 'caixas' },
+  ],
+};
+
+export function getUnitsForCategory(category: ProductCategory): ProductUnitOption[] {
+  if (category === 'produtos_digitais') return [];
+  return PRODUCT_UNITS_BY_CATEGORY[category] || PRODUCT_UNITS_BY_CATEGORY.comercio_geral;
+}
+
+export function getSuggestedUnitForProduct(
+  category: ProductCategory,
+  subcategory?: string
+): string {
+  if (category === 'produtos_digitais') return 'digital';
+  const sub = (subcategory || '').toLowerCase();
+
+  if (category === 'agropecuaria') {
+    if (sub.includes('sementes') || sub.includes('insumos')) return 'saco';
+    return 'kg';
+  }
+  if (category === 'cosmetica_higiene') {
+    if (sub.includes('cabelos')) return 'embalagem';
+    if (sub.includes('maquilhagem')) return 'unidade';
+    return 'frasco';
+  }
+  if (category === 'vestuario_moda') {
+    if (sub.includes('calçado') || sub.includes('ténis')) return 'par';
+    if (sub.includes('tecidos')) return 'metro';
+    if (sub.includes('bolsas') || sub.includes('mochilas')) return 'unidade';
+    return 'peça';
+  }
+  if (category === 'comercio_geral') {
+    if (sub.includes('mercearia') || sub.includes('alimentação')) return 'kg';
+    if (sub.includes('papelaria')) return 'caixa';
+    return 'unidade';
+  }
+  return 'unidade';
+}
+
+const INVARIANT_UNITS = new Set(['kg', 'g', 'mg', 'ml', 'l', 'm', 'cm', 'mm', 'digital']);
+const IRREGULAR_PLURALS: Record<string, string> = {
+  unidade: 'unidades',
+  saco: 'sacos',
+  caixa: 'caixas',
+  cesta: 'cestas',
+  molho: 'molhos',
+  dúzia: 'dúzias',
+  duzia: 'dúzias',
+  litro: 'litros',
+  frasco: 'frascos',
+  tonelada: 'toneladas',
+  kit: 'kits',
+  par: 'pares',
+  metro: 'metros',
+  embalagem: 'embalagens',
+  fardo: 'fardos',
+  conjunto: 'conjuntos',
+  peça: 'peças',
+  peca: 'peças',
+  resma: 'resmas',
+  pano: 'panos',
+  bandeja: 'bandejas',
+  jogo: 'jogos',
+};
+
+export function isFractionalUnit(unit?: string): boolean {
+  const normalized = (unit || '').trim().toLowerCase();
+  return (
+    normalized === 'kg' ||
+    normalized === 'g' ||
+    normalized === 'litro' ||
+    normalized === 'ml' ||
+    normalized === 'metro' ||
+    normalized === 'tonelada'
+  );
+}
+
+export function formatUnitLabel(unit: string | undefined, quantity: number): string {
+  const clean = (unit || 'unidade').trim();
+  const lower = clean.toLowerCase();
+  if (INVARIANT_UNITS.has(lower)) {
+    return clean;
+  }
+  if (quantity === 1) {
+    return clean;
+  }
+  if (IRREGULAR_PLURALS[lower]) {
+    return IRREGULAR_PLURALS[lower];
+  }
+  if (lower.endsWith('s')) {
+    return clean;
+  }
+  if (lower.endsWith('m')) {
+    return `${clean.slice(0, -1)}ns`;
+  }
+  return `${clean}s`;
+}
+
+export function formatStockWithUnit(
+  stock: number,
+  unit?: string,
+  category?: ProductCategory
+): string {
+  if (category === 'produtos_digitais') {
+    return 'Entrega automática';
+  }
+  const qty = Number(stock) || 0;
+  const resolvedUnit =
+    unit && unit.trim() && unit.trim().toLowerCase() !== 'digital'
+      ? unit.trim()
+      : category
+      ? getSuggestedUnitForProduct(category)
+      : 'unidade';
+  const formattedQty = Number.isInteger(qty)
+    ? String(qty)
+    : qty.toLocaleString('pt-PT', { maximumFractionDigits: 2 });
+  return `${formattedQty} ${formatUnitLabel(resolvedUnit, qty)}`;
+}
 
 export const ANGOLA_PROVINCES: string[] = [
   'Luanda',
