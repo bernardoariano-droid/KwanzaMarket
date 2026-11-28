@@ -9,9 +9,16 @@ import {
   Search,
   Building2,
   X,
+  Phone,
+  MessageCircle,
 } from 'lucide-react';
 import { Product, UserRegistration } from '../types';
-import { ANGOLA_PROVINCES, getMunicipalitiesByProvince } from '../data';
+import {
+  ANGOLA_PROVINCES,
+  formatTelHref,
+  formatWhatsAppHref,
+  getMunicipalitiesByProvince,
+} from '../data';
 
 interface MarketplaceMapSectionProps {
   registrations: UserRegistration[];
@@ -96,6 +103,8 @@ export function MarketplaceMapSection({
         return (
           (reg.vendorName || '').toLowerCase().includes(q) ||
           (reg.name || '').toLowerCase().includes(q) ||
+          (reg.phone || '').toLowerCase().includes(q) ||
+          (reg.whatsapp || '').toLowerCase().includes(q) ||
           (reg.location?.province || '').toLowerCase().includes(q) ||
           (reg.location?.municipality || '').toLowerCase().includes(q) ||
           (reg.location?.address || '').toLowerCase().includes(q)
@@ -343,6 +352,13 @@ export function MarketplaceMapSection({
                     const productCount = isSeller
                       ? products.filter((p) => p.vendor === vendorLabel).length
                       : 0;
+                    const telHref = formatTelHref(reg.phone);
+                    const waHref = formatWhatsAppHref(
+                      reg.whatsapp || reg.phone,
+                      isSeller
+                        ? `Olá ${vendorLabel}, vi a sua loja no Kwanza Market.`
+                        : `Olá ${reg.name}, contacto a partir do Kwanza Market.`
+                    );
 
                     return (
                       <div
@@ -399,6 +415,33 @@ export function MarketplaceMapSection({
                               {reg.location.address}
                             </p>
                           </div>
+
+                          {(telHref || waHref) && (
+                            <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                              {telHref && (
+                                <a
+                                  href={telHref}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-gray-300 text-[11px] font-semibold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+                                  title={`Ligar para ${reg.phone}`}
+                                >
+                                  <Phone className="h-3 w-3 text-[#15803D]" />
+                                  Ligar
+                                </a>
+                              )}
+                              {waHref && (
+                                <a
+                                  href={waHref}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#15803D] hover:bg-emerald-100 transition-colors"
+                                  title={`WhatsApp: ${reg.whatsapp || reg.phone}`}
+                                >
+                                  <MessageCircle className="h-3 w-3" />
+                                  WhatsApp
+                                </a>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {isSeller && (

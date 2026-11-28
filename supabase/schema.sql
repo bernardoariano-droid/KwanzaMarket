@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS public.registrations (
   name TEXT NOT NULL CHECK (char_length(trim(name)) BETWEEN 2 AND 120),
   email TEXT NOT NULL UNIQUE CHECK (char_length(trim(email)) BETWEEN 5 AND 160),
   phone TEXT,
+  whatsapp TEXT,
   role TEXT NOT NULL DEFAULT 'aluno' CHECK (role IN ('aluno', 'vendedor', 'afiliado', 'admin')),
   vendor_name TEXT,
   category_focus TEXT CHECK (
@@ -33,6 +34,9 @@ CREATE TABLE IF NOT EXISTS public.registrations (
   reviewed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.registrations
+  ADD COLUMN IF NOT EXISTS whatsapp TEXT;
 
 -- 2. Tabela de Produtos (6 Categorias Nacionais + Entrega Digital)
 CREATE TABLE IF NOT EXISTS public.products (
@@ -83,12 +87,15 @@ CREATE TABLE IF NOT EXISTS public.orders (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 4. Vista Pública Segura para o Mapa (sem expor email nem telefone)
-CREATE OR REPLACE VIEW public.marketplace_map_pins AS
+-- 4. Vista Pública para o Diretório Nacional (expõe telefone e WhatsApp para contacto direto)
+DROP VIEW IF EXISTS public.marketplace_map_pins;
+CREATE VIEW public.marketplace_map_pins AS
 SELECT
   id,
   name,
   vendor_name,
+  phone,
+  whatsapp,
   role,
   category_focus,
   status,
@@ -154,6 +161,7 @@ BEGIN
     name,
     email,
     phone,
+    whatsapp,
     role,
     vendor_name,
     category_focus,
@@ -171,6 +179,7 @@ BEGIN
     COALESCE(NULLIF(trim(meta ->> 'name'), ''), split_part(user_email, '@', 1)),
     user_email,
     NULLIF(trim(meta ->> 'phone'), ''),
+    COALESCE(NULLIF(trim(meta ->> 'whatsapp'), ''), NULLIF(trim(meta ->> 'phone'), '')),
     assigned_role,
     CASE WHEN assigned_role = 'vendedor' THEN NULLIF(trim(meta ->> 'vendor_name'), '') ELSE NULL END,
     CASE WHEN assigned_role = 'vendedor' THEN NULLIF(trim(meta ->> 'category_focus'), '') ELSE NULL END,
@@ -184,7 +193,9 @@ BEGIN
     NULLIF(trim(meta ->> 'place_id'), '')
   )
   ON CONFLICT (email) DO UPDATE
-  SET auth_user_id = EXCLUDED.auth_user_id;
+  SET auth_user_id = EXCLUDED.auth_user_id,
+      phone = COALESCE(EXCLUDED.phone, public.registrations.phone),
+      whatsapp = COALESCE(EXCLUDED.whatsapp, public.registrations.whatsapp);
 
   RETURN NEW;
 END;
@@ -395,23 +406,24 @@ CREATE POLICY "kwanza_media_auth_upload"
 
 -- 10. Dados Iniciais (Admin, Vendedores, Compradores, Pendentes e Produtos em Destaque)
 INSERT INTO public.registrations (
-  id, name, email, phone, role, vendor_name, category_focus, social_url,
+  id, name, email, phone, whatsapp, role, vendor_name, category_focus, social_url,
   status, lat, lng, address, province, municipality, created_at, reviewed_at
 ) VALUES
-  ('reg-admin-01', 'Bernardo Ariano', 'bernardoariano@gmail.com', '+244 923 000 001', 'admin', NULL, NULL, NULL, 'approved', -8.8147, 13.2302, 'Ingombota, Luanda, Angola', 'Luanda', 'Ingombota', '2026-01-10T09:00:00Z', '2026-01-10T09:00:00Z'),
-  ('reg-vend-01', 'Mateus Domingos', 'vendas@techbanda.ao', '+244 924 110 220', 'vendedor', 'TechBanda Angola', 'tecnologia', NULL, 'approved', -8.9186, 13.1844, 'Talatona, Luanda, Angola', 'Luanda', 'Talatona', '2026-02-02T10:30:00Z', '2026-02-02T12:00:00Z'),
-  ('reg-vend-02', 'Helena Tchiyuka', 'campo@fazendaplanalto.ao', '+244 931 205 440', 'vendedor', 'Fazenda Planalto', 'agropecuaria', NULL, 'approved', -12.7761, 15.7392, 'Centro da Cidade, Huambo, Angola', 'Huambo', 'Huambo Centro', '2026-02-08T08:15:00Z', '2026-02-08T11:20:00Z'),
-  ('reg-vend-03', 'Carlos Benguela', 'contacto@atelieratlantico.ao', '+244 921 440 812', 'vendedor', 'Atelier Atlântico', 'vestuario_moda', NULL, 'approved', -12.3644, 13.5360, 'Lobito, Benguela, Angola', 'Benguela', 'Lobito', '2026-02-14T14:10:00Z', '2026-02-14T16:45:00Z'),
-  ('reg-vend-04', 'Neusa Gaspar', 'ola@essenciatropical.ao', '+244 926 551 903', 'vendedor', 'Essência Tropical AO', 'cosmetica_higiene', NULL, 'approved', -8.8368, 13.2225, 'Maianga, Luanda, Angola', 'Luanda', 'Maianga', '2026-02-18T11:00:00Z', '2026-02-18T13:15:00Z'),
-  ('reg-vend-05', 'António Lubango', 'loja@casahuila.ao', '+244 929 773 108', 'vendedor', 'Casa Huíla', 'comercio_geral', NULL, 'approved', -14.9172, 13.4925, 'Lubango, Huíla, Angola', 'Huíla', 'Lubango', '2026-02-21T09:40:00Z', '2026-02-21T15:00:00Z'),
-  ('reg-vend-06', 'Paulo Kwanza', 'suporte@academiakwanza.ao', '+244 922 880 310', 'vendedor', 'Academia Kwanza', 'produtos_digitais', NULL, 'approved', -8.8495, 13.2618, 'Kilamba Kiaxi, Luanda, Angola', 'Luanda', 'Kilamba Kiaxi', '2026-02-25T16:20:00Z', '2026-02-25T17:00:00Z'),
-  ('reg-comp-01', 'Ana Paula Manuel', 'anapaula.manuel@cliente.ao', '+244 923 412 889', 'aluno', NULL, NULL, NULL, 'approved', -8.8670, 13.2550, 'Benfica, Luanda, Angola', 'Luanda', 'Benfica', '2026-03-01T10:15:00Z', '2026-03-01T11:30:00Z'),
-  ('reg-comp-02', 'Francisco Chissonde', 'francisco.c@cliente.ao', '+244 934 612 004', 'aluno', NULL, NULL, NULL, 'approved', -12.5763, 13.4055, 'Praia Morena, Benguela, Angola', 'Benguela', 'Benguela', '2026-03-04T15:40:00Z', '2026-03-04T17:10:00Z'),
-  ('reg-pend-01', 'Domingos Kiala', 'domingos@kwanzaagrosul.ao', '+244 927 334 510', 'vendedor', 'Kwanza Agro Sul', 'agropecuaria', NULL, 'pending', -14.9350, 13.5120, 'Bairro Comercial, Lubango, Huíla', 'Huíla', 'Lubango', '2026-11-26T09:15:00Z', NULL),
-  ('reg-pend-02', 'Beatriz Ndongala', 'beatriz@modakizomba.ao', '+244 938 119 742', 'vendedor', 'Moda Kizomba Studio', 'vestuario_moda', NULL, 'pending', -8.9035, 13.3742, 'Viana, Luanda, Angola', 'Luanda', 'Viana', '2026-11-26T14:50:00Z', NULL),
-  ('reg-pend-03', 'João Baptista Silva', 'joao.baptista@comprador.ao', '+244 925 890 123', 'aluno', NULL, NULL, NULL, 'pending', -12.3510, 13.5480, 'Restinga, Lobito, Benguela', 'Benguela', 'Lobito', '2026-11-27T08:05:00Z', NULL),
-  ('reg-pend-04', 'Carla Mendes', 'carla.mendes@afiliados.ao', '+244 941 220 980', 'afiliado', NULL, NULL, 'https://instagram.com/carlamendes.ao', 'pending', -12.7850, 15.7290, 'Académico, Huambo, Angola', 'Huambo', 'Huambo', '2026-11-27T10:10:00Z', NULL)
-ON CONFLICT (id) DO NOTHING;
+  ('reg-admin-01', 'Bernardo Ariano', 'bernardoariano@gmail.com', '+244 923 000 001', '+244 923 000 001', 'admin', NULL, NULL, NULL, 'approved', -8.8147, 13.2302, 'Ingombota, Luanda, Angola', 'Luanda', 'Ingombota', '2026-01-10T09:00:00Z', '2026-01-10T09:00:00Z'),
+  ('reg-vend-01', 'Mateus Domingos', 'vendas@techbanda.ao', '+244 924 110 220', '+244 924 110 220', 'vendedor', 'TechBanda Angola', 'tecnologia', NULL, 'approved', -8.9186, 13.1844, 'Talatona, Luanda, Angola', 'Luanda', 'Talatona', '2026-02-02T10:30:00Z', '2026-02-02T12:00:00Z'),
+  ('reg-vend-02', 'Helena Tchiyuka', 'campo@fazendaplanalto.ao', '+244 931 205 440', '+244 931 205 440', 'vendedor', 'Fazenda Planalto', 'agropecuaria', NULL, 'approved', -12.7761, 15.7392, 'Centro da Cidade, Huambo, Angola', 'Huambo', 'Huambo Centro', '2026-02-08T08:15:00Z', '2026-02-08T11:20:00Z'),
+  ('reg-vend-03', 'Carlos Benguela', 'contacto@atelieratlantico.ao', '+244 921 440 812', '+244 921 440 812', 'vendedor', 'Atelier Atlântico', 'vestuario_moda', NULL, 'approved', -12.3644, 13.5360, 'Lobito, Benguela, Angola', 'Benguela', 'Lobito', '2026-02-14T14:10:00Z', '2026-02-14T16:45:00Z'),
+  ('reg-vend-04', 'Neusa Gaspar', 'ola@essenciatropical.ao', '+244 926 551 903', '+244 926 551 903', 'vendedor', 'Essência Tropical AO', 'cosmetica_higiene', NULL, 'approved', -8.8368, 13.2225, 'Maianga, Luanda, Angola', 'Luanda', 'Maianga', '2026-02-18T11:00:00Z', '2026-02-18T13:15:00Z'),
+  ('reg-vend-05', 'António Lubango', 'loja@casahuila.ao', '+244 929 773 108', '+244 929 773 108', 'vendedor', 'Casa Huíla', 'comercio_geral', NULL, 'approved', -14.9172, 13.4925, 'Lubango, Huíla, Angola', 'Huíla', 'Lubango', '2026-02-21T09:40:00Z', '2026-02-21T15:00:00Z'),
+  ('reg-vend-06', 'Paulo Kwanza', 'suporte@academiakwanza.ao', '+244 922 880 310', '+244 922 880 310', 'vendedor', 'Academia Kwanza', 'produtos_digitais', NULL, 'approved', -8.8495, 13.2618, 'Kilamba Kiaxi, Luanda, Angola', 'Luanda', 'Kilamba Kiaxi', '2026-02-25T16:20:00Z', '2026-02-25T17:00:00Z'),
+  ('reg-comp-01', 'Ana Paula Manuel', 'anapaula.manuel@cliente.ao', '+244 923 412 889', '+244 923 412 889', 'aluno', NULL, NULL, NULL, 'approved', -8.8670, 13.2550, 'Benfica, Luanda, Angola', 'Luanda', 'Benfica', '2026-03-01T10:15:00Z', '2026-03-01T11:30:00Z'),
+  ('reg-comp-02', 'Francisco Chissonde', 'francisco.c@cliente.ao', '+244 934 612 004', '+244 934 612 004', 'aluno', NULL, NULL, NULL, 'approved', -12.5763, 13.4055, 'Praia Morena, Benguela, Angola', 'Benguela', 'Benguela', '2026-03-04T15:40:00Z', '2026-03-04T17:10:00Z'),
+  ('reg-pend-01', 'Domingos Kiala', 'domingos@kwanzaagrosul.ao', '+244 927 334 510', '+244 927 334 510', 'vendedor', 'Kwanza Agro Sul', 'agropecuaria', NULL, 'pending', -14.9350, 13.5120, 'Bairro Comercial, Lubango, Huíla', 'Huíla', 'Lubango', '2026-11-26T09:15:00Z', NULL),
+  ('reg-pend-02', 'Beatriz Ndongala', 'beatriz@modakizomba.ao', '+244 938 119 742', '+244 938 119 742', 'vendedor', 'Moda Kizomba Studio', 'vestuario_moda', NULL, 'pending', -8.9035, 13.3742, 'Viana, Luanda, Angola', 'Luanda', 'Viana', '2026-11-26T14:50:00Z', NULL),
+  ('reg-pend-03', 'João Baptista Silva', 'joao.baptista@comprador.ao', '+244 925 890 123', '+244 925 890 123', 'aluno', NULL, NULL, NULL, 'pending', -12.3510, 13.5480, 'Restinga, Lobito, Benguela', 'Benguela', 'Lobito', '2026-11-27T08:05:00Z', NULL),
+  ('reg-pend-04', 'Carla Mendes', 'carla.mendes@afiliados.ao', '+244 941 220 980', '+244 941 220 980', 'afiliado', NULL, NULL, 'https://instagram.com/carlamendes.ao', 'pending', -12.7850, 15.7290, 'Académico, Huambo, Angola', 'Huambo', 'Huambo', '2026-11-27T10:10:00Z', NULL)
+ON CONFLICT (id) DO UPDATE
+SET whatsapp = COALESCE(public.registrations.whatsapp, EXCLUDED.whatsapp);
 
 INSERT INTO public.products (
   id, seller_reg_id, title, description, price, original_price, featured,

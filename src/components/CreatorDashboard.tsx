@@ -15,6 +15,12 @@ import {
   CheckCircle2,
   Clock,
   XCircle,
+  Share2,
+  Copy,
+  Check,
+  Phone,
+  MessageCircle,
+  ExternalLink,
 } from 'lucide-react';
 import {
   CourseModule,
@@ -27,9 +33,12 @@ import {
 import {
   ANGOLA_PROVINCE_COORDS,
   ANGOLA_PROVINCES,
+  buildVendorShareUrl,
   DIGITAL_LOCATION_LABEL,
   formatCurrency,
   formatFileSize,
+  formatTelHref,
+  formatWhatsAppHref,
   getCategoryById,
   getMunicipalitiesByProvince,
   MARKETPLACE_CATEGORIES,
@@ -42,6 +51,8 @@ import { uploadMarketplaceAsset } from '../services/marketplaceDb';
 
 interface CreatorDashboardProps {
   vendorName: string;
+  vendorPhone?: string;
+  vendorWhatsapp?: string;
   products: Product[];
   onAddProduct: (
     product: Omit<Product, 'id' | 'vendor' | 'rating' | 'reviews'>
@@ -49,19 +60,25 @@ interface CreatorDashboardProps {
   registrationStatus?: RegistrationStatus;
   location?: GeoLocation;
   onUpdateLocation?: (location: GeoLocation) => Promise<void> | void;
+  onPreviewStore?: () => void;
 }
 
 export function CreatorDashboard({
   vendorName,
+  vendorPhone,
+  vendorWhatsapp,
   products,
   onAddProduct,
   registrationStatus = 'approved',
   location,
   onUpdateLocation,
+  onPreviewStore,
 }: CreatorDashboardProps) {
   const [isAdding, setIsAdding] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
+  const [justPublishedProductTitle, setJustPublishedProductTitle] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
   const [isEditingLocation, setIsEditingLocation] = useState(false);
   const [storeLocation, setStoreLocation] = useState<GeoLocation>(
     location || {
@@ -102,6 +119,22 @@ export function CreatorDashboard({
     totalEarnings: 0,
     pendingBalance: 0,
     totalSales: 0,
+  };
+
+  const storeShareUrl = buildVendorShareUrl(vendorName);
+  const shareSocialMessage = `Veja os meus produtos da loja ${vendorName} no Kwanza Market: ${storeShareUrl}`;
+  const shareWhatsAppUrl = `https://wa.me/?text=${encodeURIComponent(shareSocialMessage)}`;
+  const shareFacebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(storeShareUrl)}`;
+  const sellerTelHref = formatTelHref(vendorPhone);
+  const sellerWhatsAppHref = formatWhatsAppHref(
+    vendorWhatsapp || vendorPhone,
+    `Olá ${vendorName}, gostaria de saber mais sobre os produtos da sua loja no Kwanza Market.`
+  );
+
+  const handleCopyStoreLink = () => {
+    navigator.clipboard?.writeText(storeShareUrl).catch(() => {});
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2500);
   };
 
   const currentCategoryDef = getCategoryById(category);
@@ -264,6 +297,8 @@ export function CreatorDashboard({
         return;
       }
 
+      const publishedTitle = title.trim();
+
       // Reset form
       setTitle('');
       setDescription('');
@@ -281,6 +316,7 @@ export function CreatorDashboard({
       setExternalDigitalUrl('');
       setModules([{ id: '1', title: 'Módulo 1: Introdução', lessons: [] }]);
       setIsAdding(false);
+      setJustPublishedProductTitle(publishedTitle);
     } finally {
       setIsPublishing(false);
     }
@@ -299,6 +335,30 @@ export function CreatorDashboard({
           <p className="text-sm text-[#525252] mt-1">
             Loja ativa: <span className="font-semibold text-[#141413]">{vendorName}</span>
           </p>
+          {(sellerTelHref || sellerWhatsAppHref) && (
+            <div className="flex flex-wrap items-center gap-2 mt-2.5">
+              {sellerTelHref && (
+                <a
+                  href={sellerTelHref}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-gray-300 text-xs font-semibold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+                >
+                  <Phone className="h-3.5 w-3.5 text-[#15803D]" />
+                  {vendorPhone}
+                </a>
+              )}
+              {sellerWhatsAppHref && (
+                <a
+                  href={sellerWhatsAppHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#15803D] hover:bg-emerald-100 transition-colors"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  WhatsApp: {vendorWhatsapp || vendorPhone}
+                </a>
+              )}
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           {onUpdateLocation && (
@@ -320,6 +380,122 @@ export function CreatorDashboard({
             {isAdding ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
             {isAdding ? 'Cancelar Registo' : 'Novo Produto'}
           </button>
+        </div>
+      </div>
+
+      {justPublishedProductTitle && (
+        <div className="mb-8 rounded-2xl border-2 border-[#15803D] bg-gradient-to-r from-emerald-50 via-white to-[#FEFCE8] p-5 sm:p-6 shadow-xs">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#15803D]">
+                <CheckCircle2 className="h-4 w-4" />
+                Produto Publicado com Sucesso!
+              </div>
+              <h3 className="font-display text-xl font-bold text-gray-900">
+                «{justPublishedProductTitle}» já está disponível para venda
+              </h3>
+              <p className="text-xs sm:text-sm text-gray-600">
+                Copie e publique o link oficial da sua loja nas suas redes sociais (WhatsApp, Facebook, Instagram, TikTok) para os clientes comprarem diretamente consigo:
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setJustPublishedProductTitle(null)}
+              className="self-start lg:self-center text-gray-400 hover:text-gray-700 p-1"
+              aria-label="Fechar aviso de partilha"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <input
+              type="text"
+              readOnly
+              value={storeShareUrl}
+              onClick={(e) => e.currentTarget.select()}
+              aria-label="Link da loja para redes sociais"
+              className="flex-1 px-3.5 py-2.5 text-xs sm:text-sm font-medium bg-white border border-emerald-300 rounded-xl text-gray-800 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleCopyStoreLink}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#15803D] text-white text-xs font-bold hover:bg-[#166534] transition-colors shrink-0"
+            >
+              {linkCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+              {linkCopied ? 'Link Copiado!' : 'Copiar Link'}
+            </button>
+            <a
+              href={shareWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#16A34A] text-white text-xs font-bold hover:bg-[#15803D] transition-colors shrink-0"
+            >
+              <MessageCircle className="h-4 w-4" />
+              WhatsApp
+            </a>
+            <a
+              href={shareFacebookUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-xs font-bold hover:bg-blue-700 transition-colors shrink-0"
+            >
+              <Share2 className="h-4 w-4" />
+              Facebook
+            </a>
+            {onPreviewStore && (
+              <button
+                type="button"
+                onClick={onPreviewStore}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-gray-300 bg-white text-gray-800 text-xs font-bold hover:border-[#15803D] transition-colors shrink-0"
+              >
+                <ExternalLink className="h-4 w-4" />
+                Abrir Loja
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Permanent Seller Social Share Link Bar */}
+      <div className="mb-8 rounded-xl border border-gray-200 bg-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#15803D] inline-flex items-center gap-1.5">
+            <Share2 className="h-3.5 w-3.5" />
+            Link da Sua Conta para Redes Sociais
+          </p>
+          <p className="text-xs text-gray-600 mt-0.5 truncate">
+            {storeShareUrl}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleCopyStoreLink}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#15803D] text-white text-xs font-bold hover:bg-[#166534] transition-colors"
+          >
+            {linkCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {linkCopied ? 'Copiado' : 'Copiar Link da Loja'}
+          </button>
+          <a
+            href={shareWhatsAppUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-emerald-50 border border-emerald-200 text-[#15803D] text-xs font-bold hover:bg-emerald-100 transition-colors"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            Partilhar no WhatsApp
+          </a>
+          {onPreviewStore && (
+            <button
+              type="button"
+              onClick={onPreviewStore}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-gray-300 text-gray-800 text-xs font-bold hover:border-[#15803D] transition-colors"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              Ver Loja Pública
+            </button>
+          )}
         </div>
       </div>
 

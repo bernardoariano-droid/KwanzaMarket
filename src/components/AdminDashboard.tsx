@@ -10,13 +10,19 @@ import {
   UserCheck,
   Share2,
   Phone,
+  MessageCircle,
   Mail,
   RotateCcw,
   ArrowLeft,
   Building2,
 } from 'lucide-react';
 import { RegistrationStatus, UserRegistration, UserRole } from '../types';
-import { ANGOLA_PROVINCES, getCategoryById } from '../data';
+import {
+  ANGOLA_PROVINCES,
+  formatTelHref,
+  formatWhatsAppHref,
+  getCategoryById,
+} from '../data';
 
 interface AdminDashboardProps {
   adminName: string;
@@ -72,6 +78,8 @@ export function AdminDashboard({
         return (
           (r.name || '').toLowerCase().includes(q) ||
           (r.email || '').toLowerCase().includes(q) ||
+          (r.phone || '').toLowerCase().includes(q) ||
+          (r.whatsapp || '').toLowerCase().includes(q) ||
           (r.vendorName || '').toLowerCase().includes(q) ||
           (r.location?.province || '').toLowerCase().includes(q) ||
           (r.location?.municipality || '').toLowerCase().includes(q) ||
@@ -337,16 +345,40 @@ export function AdminDashboard({
                         <h3 className="font-display text-lg font-bold text-gray-900">
                           {reg.vendorName ? `${reg.vendorName} — ${reg.name}` : reg.name}
                         </h3>
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600 mt-1">
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-gray-600 mt-1">
                           <span className="inline-flex items-center gap-1">
                             <Mail className="h-3.5 w-3.5 text-gray-400" />
                             {reg.email}
                           </span>
-                          {reg.phone && (
-                            <span className="inline-flex items-center gap-1">
-                              <Phone className="h-3.5 w-3.5 text-gray-400" />
+                          {formatTelHref(reg.phone) && (
+                            <a
+                              href={formatTelHref(reg.phone) || undefined}
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gray-100 text-gray-800 font-semibold hover:bg-emerald-50 hover:text-[#15803D] transition-colors"
+                              title="Clique para ligar"
+                            >
+                              <Phone className="h-3 w-3 text-[#15803D]" />
                               {reg.phone}
-                            </span>
+                            </a>
+                          )}
+                          {formatWhatsAppHref(
+                            reg.whatsapp || reg.phone,
+                            `Olá ${reg.name}, contacto da administração Kwanza Market.`
+                          ) && (
+                            <a
+                              href={
+                                formatWhatsAppHref(
+                                  reg.whatsapp || reg.phone,
+                                  `Olá ${reg.name}, contacto da administração Kwanza Market.`
+                                ) || undefined
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[#15803D] font-semibold hover:bg-emerald-100 transition-colors"
+                              title="Clique para abrir WhatsApp"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              WhatsApp: {reg.whatsapp || reg.phone}
+                            </a>
                           )}
                           <span className="inline-flex items-center gap-1 text-[#15803D] font-medium">
                             <Building2 className="h-3.5 w-3.5" />
@@ -358,6 +390,17 @@ export function AdminDashboard({
                             <MapPin className="h-3.5 w-3.5 text-gray-400" />
                             {reg.location.address}
                           </span>
+                          {reg.socialUrl && (
+                            <a
+                              href={reg.socialUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#15803D] font-semibold hover:underline"
+                            >
+                              <Share2 className="h-3 w-3" />
+                              Rede Social
+                            </a>
+                          )}
                         </div>
                         {reg.reviewNote && reg.status === 'rejected' && (
                           <p className="text-xs text-red-600 mt-1.5">

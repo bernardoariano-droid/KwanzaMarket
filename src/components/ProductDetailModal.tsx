@@ -10,13 +10,24 @@ import {
   FileDown,
   Star,
   ShieldCheck,
+  Phone,
+  MessageCircle,
+  Store,
 } from 'lucide-react';
-import { Product } from '../types';
-import { formatCurrency, formatFileSize, getCategoryById } from '../data';
+import { Product, UserRegistration } from '../types';
+import {
+  formatCurrency,
+  formatFileSize,
+  formatTelHref,
+  formatWhatsAppHref,
+  getCategoryById,
+} from '../data';
 import { getDefaultCoverByCategory } from '../assets/media';
 
 interface ProductDetailModalProps {
   product: Product | null;
+  vendorRegistration?: UserRegistration;
+  onSelectVendorStore?: (vendorName: string) => void;
   onClose: () => void;
   onAddToCart: (product: Product, quantity: number) => void;
   onBuyNow: (product: Product, quantity: number) => void;
@@ -24,6 +35,8 @@ interface ProductDetailModalProps {
 
 export function ProductDetailModal({
   product,
+  vendorRegistration,
+  onSelectVendorStore,
   onClose,
   onAddToCart,
   onBuyNow,
@@ -54,6 +67,12 @@ export function ProductDetailModal({
     !imgFailed && galleryImages[activeImageIdx]
       ? galleryImages[activeImageIdx]
       : getDefaultCoverByCategory(product.category);
+
+  const vendorTelHref = formatTelHref(vendorRegistration?.phone);
+  const vendorWhatsAppHref = formatWhatsAppHref(
+    vendorRegistration?.whatsapp || vendorRegistration?.phone,
+    `Olá ${product.vendor}, tenho interesse no produto "${product.title}" no Kwanza Market.`
+  );
 
   return (
     <AnimatePresence>
@@ -175,9 +194,49 @@ export function ProductDetailModal({
                 {product.title}
               </h2>
 
-              <p className="mt-1.5 text-xs font-medium text-gray-500">
-                Vendido por <span className="text-gray-900 font-semibold">{product.vendor}</span>
-              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-medium text-gray-500">
+                <span>
+                  Vendido por <span className="text-gray-900 font-semibold">{product.vendor}</span>
+                </span>
+                {onSelectVendorStore && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectVendorStore(product.vendor);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-[#15803D] hover:underline"
+                  >
+                    <Store className="h-3 w-3" />
+                    Ver loja
+                  </button>
+                )}
+              </div>
+
+              {(vendorTelHref || vendorWhatsAppHref) && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {vendorTelHref && (
+                    <a
+                      href={vendorTelHref}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-300 bg-white text-xs font-bold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+                    >
+                      <Phone className="h-3.5 w-3.5 text-[#15803D]" />
+                      Ligar ao Vendedor
+                    </a>
+                  )}
+                  {vendorWhatsAppHref && (
+                    <a
+                      href={vendorWhatsAppHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-bold text-[#15803D] hover:bg-emerald-100 transition-colors"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Falar no WhatsApp
+                    </a>
+                  )}
+                </div>
+              )}
 
               <div className="mt-4 flex items-baseline gap-3">
                 <span className="text-2xl font-extrabold text-[#15803D] tabular-nums">

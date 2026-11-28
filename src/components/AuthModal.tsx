@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Share2,
   Phone,
+  MessageCircle,
   ShieldCheck,
   Clock,
   AlertCircle,
@@ -67,6 +68,8 @@ export function AuthModal({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
+  const [sameWhatsappAsPhone, setSameWhatsappAsPhone] = useState(true);
   const [vendorName, setVendorName] = useState('');
   const [categoryFocus, setCategoryFocus] =
     useState<ProductCategory>('tecnologia');
@@ -85,6 +88,8 @@ export function AuthModal({
       setEmail(initialMode === 'login_admin' ? ADMIN_EMAIL : '');
       setPassword('');
       setPhone('');
+      setWhatsapp('');
+      setSameWhatsappAsPhone(true);
       setVendorName('');
       setCategoryFocus('tecnologia');
       setSocialUrl('');
@@ -147,11 +152,14 @@ export function AuthModal({
         ? 'afiliado'
         : 'aluno';
 
+      const resolvedWhatsapp = (sameWhatsappAsPhone ? phone : whatsapp).trim() || phone.trim();
+
       const res = await signUpWithSupabase({
         name: name.trim() || (mode === 'login_admin' ? 'Bernardo Ariano' : 'Utilizador'),
         email: normalizedEmail,
         password,
         phone: phone.trim() || undefined,
+        whatsapp: resolvedWhatsapp || undefined,
         role: roleFromMode,
         vendorName:
           roleFromMode === 'vendedor'
@@ -441,37 +449,73 @@ export function AuthModal({
 
                   <form onSubmit={handleSubmit} className="space-y-4">
                     {isRegistering && mode !== 'login_admin' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1.5">
-                            Nome Completo
-                          </label>
-                          <div className="relative">
-                            <UserIcon className="h-4 w-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <input
-                              type="text"
-                              required
-                              value={name}
-                              onChange={(e) => setName(e.target.value)}
-                              className="block w-full pl-10 pr-3 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-[#15803D]"
-                              placeholder="O seu nome"
-                            />
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                              Nome Completo
+                            </label>
+                            <div className="relative">
+                              <UserIcon className="h-4 w-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="text"
+                                required
+                                value={name}
+                                onChange={(e) => setName(e.target.value)}
+                                className="block w-full pl-10 pr-3 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-[#15803D]"
+                                placeholder="O seu nome"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1.5">
+                              Telefone para Chamadas (+244)
+                            </label>
+                            <div className="relative">
+                              <Phone className="h-4 w-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <input
+                                type="tel"
+                                required
+                                value={phone}
+                                onChange={(e) => setPhone(e.target.value)}
+                                className="block w-full pl-10 pr-3 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-[#15803D]"
+                                placeholder="+244 9XX XXX XXX"
+                              />
+                            </div>
                           </div>
                         </div>
 
-                        <div>
-                          <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-1.5">
-                            Telefone (+244)
-                          </label>
+                        <div className="rounded-xl border border-emerald-200/80 bg-[#F4F7F5] p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <label className="text-xs font-bold uppercase tracking-wider text-gray-600 inline-flex items-center gap-1.5">
+                              <MessageCircle className="h-3.5 w-3.5 text-[#15803D]" />
+                              Número WhatsApp (+244)
+                            </label>
+                            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#15803D] cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={sameWhatsappAsPhone}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setSameWhatsappAsPhone(checked);
+                                  if (checked) setWhatsapp(phone);
+                                }}
+                                className="rounded border-gray-300 text-[#15803D] focus:ring-[#15803D]"
+                              />
+                              Mesmo número do telefone
+                            </label>
+                          </div>
                           <div className="relative">
-                            <Phone className="h-4 w-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <MessageCircle className="h-4 w-4 text-[#15803D] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
                               type="tel"
                               required
-                              value={phone}
-                              onChange={(e) => setPhone(e.target.value)}
-                              className="block w-full pl-10 pr-3 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-[#15803D]"
-                              placeholder="+244 9XX XXX XXX"
+                              disabled={sameWhatsappAsPhone}
+                              value={sameWhatsappAsPhone ? phone : whatsapp}
+                              onChange={(e) => setWhatsapp(e.target.value)}
+                              className="block w-full pl-10 pr-3 py-2 text-sm border border-gray-300 rounded-xl bg-white disabled:bg-gray-100 disabled:text-gray-600 focus:outline-none focus:border-[#15803D]"
+                              placeholder="+244 9XX XXX XXX (WhatsApp)"
                             />
                           </div>
                         </div>

@@ -18,6 +18,9 @@ import {
   DIGITAL_LOCATION_LABEL,
   INITIAL_REGISTRATIONS,
   MARKETPLACE_CATEGORIES,
+  buildVendorShareUrl,
+  formatTelHref,
+  formatWhatsAppHref,
   getCategoryById,
   mockProducts,
 } from './data';
@@ -48,6 +51,10 @@ import {
   ShoppingCart,
   Tag,
   X,
+  Phone,
+  MessageCircle,
+  Copy,
+  Check,
 } from 'lucide-react';
 
 type SortOption = 'recentes' | 'preco_asc' | 'preco_desc';
@@ -104,7 +111,16 @@ export default function App() {
   const [activeCategory, setActiveCategory] = useState<ProductCategory | 'all'>('all');
   const [activeSubcategory, setActiveSubcategory] = useState<string>('all');
   const [selectedProvince, setSelectedProvince] = useState<string>('all');
-  const [selectedVendorFilter, setSelectedVendorFilter] = useState<string | null>(null);
+  const [selectedVendorFilter, setSelectedVendorFilter] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('loja') || null;
+    } catch {
+      return null;
+    }
+  });
+  const [storeLinkCopied, setStoreLinkCopied] = useState(false);
   const [onlyOffers, setOnlyOffers] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('recentes');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -175,6 +191,53 @@ export default function App() {
     [registrations]
   );
 
+  const updateStoreUrlQuery = useCallback((vendorName: string | null) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (vendorName) {
+        url.searchParams.set('loja', vendorName);
+      } else {
+        url.searchParams.delete('loja');
+      }
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore history API errors inside restricted iframes
+    }
+  }, []);
+
+  const initialProdutoHandledRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const loja = params.get('loja');
+      const vendedorId = params.get('vendedor');
+      const produtoId = params.get('produto');
+      if (loja) {
+        setSelectedVendorFilter(loja);
+        setTimeout(() => {
+          document.getElementById('produtos')?.scrollIntoView({ behavior: 'smooth' });
+        }, 120);
+      } else if (vendedorId) {
+        const matchedReg = registrations.find((r) => r.id === vendedorId);
+        if (matchedReg) {
+          setSelectedVendorFilter(matchedReg.vendorName || matchedReg.name);
+        }
+      }
+      if (produtoId && !initialProdutoHandledRef.current) {
+        const matchedProduct = products.find((p) => p.id === produtoId);
+        if (matchedProduct) {
+          initialProdutoHandledRef.current = true;
+          setSelectedProduct(matchedProduct);
+        }
+      }
+    } catch {
+      // ignore query parsing failure
+    }
+  }, [registrations, products]);
+
   const handleSelectCategory = (category: ProductCategory | 'all') => {
     setActiveCategory(category);
     setActiveSubcategory('all');
@@ -196,6 +259,7 @@ export default function App() {
     setActiveSubcategory('all');
     setSelectedProvince('all');
     setSelectedVendorFilter(null);
+    updateStoreUrlQuery(null);
     setOnlyOffers(false);
   };
 
@@ -417,9 +481,11 @@ export default function App() {
 
   const handleSelectVendorFromMap = (vendorName: string) => {
     setSelectedVendorFilter(vendorName);
+    updateStoreUrlQuery(vendorName);
     setActiveCategory('all');
     setActiveSubcategory('all');
     setOnlyOffers(false);
+    setCurrentView('store');
     setTimeout(() => {
       document.getElementById('produtos')?.scrollIntoView({ behavior: 'smooth' });
     }, 60);
@@ -480,6 +546,28 @@ export default function App() {
     sortBy,
   ]);
 
+  const activeVendorRegistration = useMemo(() => {
+    if (!selectedVendorFilter) return undefined;
+    const normalized = selectedVendorFilter.toLowerCase();
+    return registrations.find(
+      (r) =>
+        r.role === 'vendedor' &&
+        ((r.vendorName || '').toLowerCase() === normalized ||
+          (r.name || '').toLowerCase() === normalized)
+    );
+  }, [registrations, selectedVendorFilter]);
+
+  const selectedProductVendorRegistration = useMemo(() => {
+    if (!selectedProduct) return undefined;
+    const normalized = (selectedProduct.vendor || '').toLowerCase();
+    return registrations.find(
+      (r) =>
+        r.role === 'vendedor' &&
+        ((r.vendorName || '').toLowerCase() === normalized ||
+          (r.name || '').toLowerCase() === normalized)
+    );
+  }, [registrations, selectedProduct]);
+
   const cartTotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const cartItemCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
   const hasActiveFilters =
@@ -529,6 +617,8 @@ export default function App() {
           <SectionErrorBoundary label="o Painel do Vendedor">
             <CreatorDashboard
               vendorName={currentUser.vendorName || currentUser.name}
+              vendorPhone={currentUser.phone}
+              vendorWhatsapp={currentUser.whatsapp || currentUser.phone}
               products={products.filter(
                 (p) => p.vendor === (currentUser.vendorName || currentUser.name)
               )}
@@ -536,12 +626,17 @@ export default function App() {
               registrationStatus={currentUser.status}
               location={currentUser.location}
               onUpdateLocation={handleUpdateUserLocation}
+              onPreviewStore={() =>
+                handleSelectVendorFromMap(currentUser.vendorName || currentUser.name)
+              }
             />
           </SectionErrorBoundary>
         ) : currentView === 'student_dashboard' && currentUser ? (
           <SectionErrorBoundary label="a Área do Comprador">
             <StudentDashboard
               userName={currentUser.name}
+              phone={currentUser.phone}
+              whatsapp={currentUser.whatsapp || currentUser.phone}
               purchasedItems={purchasedItems}
               availableProducts={products}
               onExplore={() => setCurrentView('store')}
@@ -557,6 +652,8 @@ export default function App() {
             <AffiliateDashboard
               userName={currentUser.name}
               userId={currentUser.id || 'aff-123'}
+              phone={currentUser.phone}
+              whatsapp={currentUser.whatsapp || currentUser.phone}
               products={products}
             />
           </SectionErrorBoundary>
@@ -604,7 +701,10 @@ export default function App() {
                     {selectedVendorFilter && (
                       <button
                         type="button"
-                        onClick={() => setSelectedVendorFilter(null)}
+                        onClick={() => {
+                          setSelectedVendorFilter(null);
+                          updateStoreUrlQuery(null);
+                        }}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-emerald-50 text-[#15803D] border border-emerald-200"
                       >
                         <Store className="h-3.5 w-3.5" />
@@ -736,6 +836,80 @@ export default function App() {
                 )}
               </div>
 
+              {selectedVendorFilter && (
+                <div className="mb-6 rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50/90 via-white to-[#FEFCE8] p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#15803D] inline-flex items-center gap-1.5">
+                      <Store className="h-3.5 w-3.5" />
+                      Loja Oficial no Kwanza Market
+                    </p>
+                    <h3 className="font-display text-xl font-extrabold text-gray-900">
+                      {selectedVendorFilter}
+                    </h3>
+                    {activeVendorRegistration?.location && (
+                      <p className="text-xs text-gray-600 inline-flex items-center gap-1.5">
+                        <MapPin className="h-3.5 w-3.5 text-[#15803D]" />
+                        {activeVendorRegistration.location.municipality
+                          ? `${activeVendorRegistration.location.municipality}, ${activeVendorRegistration.location.province}`
+                          : activeVendorRegistration.location.province}
+                        {activeVendorRegistration.location.address
+                          ? ` — ${activeVendorRegistration.location.address}`
+                          : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {formatTelHref(activeVendorRegistration?.phone) && (
+                      <a
+                        href={formatTelHref(activeVendorRegistration?.phone) || undefined}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white border border-gray-300 text-xs font-bold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+                      >
+                        <Phone className="h-3.5 w-3.5 text-[#15803D]" />
+                        Ligar ({activeVendorRegistration?.phone})
+                      </a>
+                    )}
+                    {formatWhatsAppHref(
+                      activeVendorRegistration?.whatsapp || activeVendorRegistration?.phone,
+                      `Olá ${selectedVendorFilter}, vi a sua loja no Kwanza Market.`
+                    ) && (
+                      <a
+                        href={
+                          formatWhatsAppHref(
+                            activeVendorRegistration?.whatsapp || activeVendorRegistration?.phone,
+                            `Olá ${selectedVendorFilter}, vi a sua loja no Kwanza Market.`
+                          ) || undefined
+                        }
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#16A34A] text-white text-xs font-bold hover:bg-[#15803D] transition-colors"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        WhatsApp
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard
+                          ?.writeText(buildVendorShareUrl(selectedVendorFilter))
+                          .catch(() => {});
+                        setStoreLinkCopied(true);
+                        setTimeout(() => setStoreLinkCopied(false), 2000);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#141413] text-white text-xs font-bold hover:bg-[#15803D] transition-colors"
+                    >
+                      {storeLinkCopied ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {storeLinkCopied ? 'Link Copiado' : 'Copiar Link da Loja'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {filteredProducts.length === 0 ? (
                 <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center">
                   <p className="font-display text-lg font-bold text-gray-900">
@@ -859,6 +1033,8 @@ export default function App() {
 
       <ProductDetailModal
         product={selectedProduct}
+        vendorRegistration={selectedProductVendorRegistration}
+        onSelectVendorStore={handleSelectVendorFromMap}
         onClose={() => setSelectedProduct(null)}
         onAddToCart={handleAddToCart}
         onBuyNow={handleBuyNow}

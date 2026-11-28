@@ -70,6 +70,7 @@ export interface UserRegistration {
   name: string;
   email: string;
   phone?: string;
+  whatsapp?: string;
   role: UserRole;
   vendorName?: string;
   categoryFocus?: ProductCategory;
@@ -86,6 +87,7 @@ export interface User {
   name: string;
   email: string;
   phone?: string;
+  whatsapp?: string;
   role: UserRole;
   vendorName?: string;
   status: RegistrationStatus;

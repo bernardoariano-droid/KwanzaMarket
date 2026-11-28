@@ -473,6 +473,43 @@ export function triggerDigitalDownload(product: Product) {
 export const ADMIN_EMAIL = 'bernardoariano@gmail.com';
 export const REGISTRATIONS_STORAGE_KEY = 'kwanza_market_registrations_v1';
 
+export function normalizeAngolaDigits(raw?: string | null): string {
+  if (!raw) return '';
+  let digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('00244')) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 9 && digits.startsWith('9')) {
+    digits = `244${digits}`;
+  }
+  return digits;
+}
+
+export function formatTelHref(rawPhone?: string | null): string | null {
+  const digits = normalizeAngolaDigits(rawPhone);
+  if (!digits) return null;
+  return `tel:+${digits}`;
+}
+
+export function formatWhatsAppHref(
+  rawWhatsapp?: string | null,
+  message?: string
+): string | null {
+  const digits = normalizeAngolaDigits(rawWhatsapp);
+  if (!digits) return null;
+  const query = message ? `?text=${encodeURIComponent(message)}` : '';
+  return `https://wa.me/${digits}${query}`;
+}
+
+export function buildVendorShareUrl(vendorName: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://kwanzamarket.ao';
+  return `${origin}/?loja=${encodeURIComponent(vendorName.trim())}`;
+}
+
 export const LUANDA_CENTER = { lat: -8.8383, lng: 13.2344 };
 export const ANGOLA_CENTER = { lat: -11.2027, lng: 17.8739 };
 
@@ -534,6 +571,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Bernardo Ariano',
     email: ADMIN_EMAIL,
     phone: '+244 923 000 001',
+    whatsapp: '+244 923 000 001',
     role: 'admin',
     status: 'approved',
     location: {
@@ -551,6 +589,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Mateus Domingos',
     email: 'vendas@techbanda.ao',
     phone: '+244 924 110 220',
+    whatsapp: '+244 924 110 220',
     role: 'vendedor',
     vendorName: 'TechBanda Angola',
     categoryFocus: 'tecnologia',
@@ -570,6 +609,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Helena Tchiyuka',
     email: 'campo@fazendaplanalto.ao',
     phone: '+244 931 205 440',
+    whatsapp: '+244 931 205 440',
     role: 'vendedor',
     vendorName: 'Fazenda Planalto',
     categoryFocus: 'agropecuaria',
@@ -589,6 +629,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Carlos Benguela',
     email: 'contacto@atelieratlantico.ao',
     phone: '+244 921 440 812',
+    whatsapp: '+244 921 440 812',
     role: 'vendedor',
     vendorName: 'Atelier Atlântico',
     categoryFocus: 'vestuario_moda',
@@ -608,6 +649,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Neusa Gaspar',
     email: 'ola@essenciatropical.ao',
     phone: '+244 926 551 903',
+    whatsapp: '+244 926 551 903',
     role: 'vendedor',
     vendorName: 'Essência Tropical AO',
     categoryFocus: 'cosmetica_higiene',
@@ -627,6 +669,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'António Lubango',
     email: 'loja@casahuila.ao',
     phone: '+244 929 773 108',
+    whatsapp: '+244 929 773 108',
     role: 'vendedor',
     vendorName: 'Casa Huíla',
     categoryFocus: 'comercio_geral',
@@ -646,6 +689,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Paulo Kwanza',
     email: 'suporte@academiakwanza.ao',
     phone: '+244 922 880 310',
+    whatsapp: '+244 922 880 310',
     role: 'vendedor',
     vendorName: 'Academia Kwanza',
     categoryFocus: 'produtos_digitais',
@@ -665,6 +709,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Ana Paula Manuel',
     email: 'anapaula.manuel@cliente.ao',
     phone: '+244 923 412 889',
+    whatsapp: '+244 923 412 889',
     role: 'aluno',
     status: 'approved',
     location: {
@@ -682,6 +727,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Francisco Chissonde',
     email: 'francisco.c@cliente.ao',
     phone: '+244 934 612 004',
+    whatsapp: '+244 934 612 004',
     role: 'aluno',
     status: 'approved',
     location: {
@@ -699,6 +745,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Domingos Kiala',
     email: 'domingos@kwanzaagrosul.ao',
     phone: '+244 927 334 510',
+    whatsapp: '+244 927 334 510',
     role: 'vendedor',
     vendorName: 'Kwanza Agro Sul',
     categoryFocus: 'agropecuaria',
@@ -717,6 +764,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Beatriz Ndongala',
     email: 'beatriz@modakizomba.ao',
     phone: '+244 938 119 742',
+    whatsapp: '+244 938 119 742',
     role: 'vendedor',
     vendorName: 'Moda Kizomba Studio',
     categoryFocus: 'vestuario_moda',
@@ -735,6 +783,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'João Baptista Silva',
     email: 'joao.baptista@comprador.ao',
     phone: '+244 925 890 123',
+    whatsapp: '+244 925 890 123',
     role: 'aluno',
     status: 'pending',
     location: {
@@ -751,6 +800,7 @@ export const INITIAL_REGISTRATIONS: UserRegistration[] = [
     name: 'Carla Mendes',
     email: 'carla.mendes@afiliados.ao',
     phone: '+244 941 220 980',
+    whatsapp: '+244 941 220 980',
     role: 'afiliado',
     socialUrl: 'https://instagram.com/carlamendes.ao',
     status: 'pending',

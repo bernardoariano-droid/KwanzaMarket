@@ -1,13 +1,21 @@
 import React, { useState } from 'react';
-import { BookOpen, Download, Package, PlayCircle, ArrowRight, MapPin, Clock, CheckCircle2 } from 'lucide-react';
+import { BookOpen, Download, Package, PlayCircle, ArrowRight, MapPin, Clock, CheckCircle2, Phone, MessageCircle } from 'lucide-react';
 import { GeoLocation, Product, RegistrationStatus } from '../types';
-import { ANGOLA_PROVINCE_COORDS, formatFileSize, triggerDigitalDownload } from '../data';
+import {
+  ANGOLA_PROVINCE_COORDS,
+  formatFileSize,
+  formatTelHref,
+  formatWhatsAppHref,
+  triggerDigitalDownload,
+} from '../data';
 import { ProductCard } from './ProductCard';
 import { getDefaultCoverByCategory } from '../assets/media';
 import { LocationPicker } from './LocationPicker';
 
 interface StudentDashboardProps {
   userName: string;
+  phone?: string;
+  whatsapp?: string;
   purchasedItems: Product[];
   availableProducts: Product[];
   onExplore: () => void;
@@ -20,6 +28,8 @@ interface StudentDashboardProps {
 
 export function StudentDashboard({
   userName,
+  phone,
+  whatsapp,
   purchasedItems,
   availableProducts,
   onExplore,
@@ -29,6 +39,11 @@ export function StudentDashboard({
   location,
   onUpdateLocation,
 }: StudentDashboardProps) {
+  const telHref = formatTelHref(phone);
+  const waHref = formatWhatsAppHref(
+    whatsapp || phone,
+    `Olá ${userName}, contacto sobre entregas no Kwanza Market.`
+  );
   const [isEditingLocation, setIsEditingLocation] = useState(false);
   const [buyerLocation, setBuyerLocation] = useState<GeoLocation>(
     location || {
@@ -65,6 +80,30 @@ export function StudentDashboard({
           <p className="text-sm text-[#525252] mt-1">
             Bem-vindo, <span className="font-semibold text-[#141413]">{userName}</span>. Aceda aos seus ficheiros digitais e configure o seu endereço de entrega por província e município.
           </p>
+          {(telHref || waHref) && (
+            <div className="flex flex-wrap items-center gap-2 mt-2.5">
+              {telHref && (
+                <a
+                  href={telHref}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-gray-300 text-xs font-semibold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+                >
+                  <Phone className="h-3.5 w-3.5 text-[#15803D]" />
+                  {phone}
+                </a>
+              )}
+              {waHref && (
+                <a
+                  href={waHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#15803D] hover:bg-emerald-100 transition-colors"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  WhatsApp: {whatsapp || phone}
+                </a>
+              )}
+            </div>
+          )}
         </div>
 
         {onUpdateLocation && (

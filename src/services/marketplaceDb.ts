@@ -38,6 +38,7 @@ export interface SignUpPayload {
   email: string;
   password: string;
   phone?: string;
+  whatsapp?: string;
   role: Exclude<UserRole, 'admin'>;
   vendorName?: string;
   categoryFocus?: ProductCategory;
@@ -75,6 +76,7 @@ interface DbRegistrationRow {
   name: string;
   email?: string | null;
   phone?: string | null;
+  whatsapp?: string | null;
   role: UserRole;
   vendor_name?: string | null;
   category_focus?: ProductCategory | null;
@@ -171,11 +173,15 @@ export function dbProductToProduct(row: DbProductRow): Product {
 export function dbRegistrationToRegistration(row: DbRegistrationRow): UserRegistration {
   const province = row.province || 'Luanda';
   const fallbackCoords = ANGOLA_PROVINCE_COORDS[province] || ANGOLA_PROVINCE_COORDS.Luanda;
+  const seedMatch = INITIAL_REGISTRATIONS.find((item) => item.id === row.id);
+  const resolvedPhone = row.phone || seedMatch?.phone || undefined;
+  const resolvedWhatsapp = row.whatsapp || row.phone || seedMatch?.whatsapp || seedMatch?.phone || undefined;
   return {
     id: row.id,
     name: row.name || 'Utilizador',
     email: row.email || '',
-    phone: row.phone || undefined,
+    phone: resolvedPhone,
+    whatsapp: resolvedWhatsapp,
     role: row.role || 'aluno',
     vendorName: row.vendor_name || undefined,
     categoryFocus: row.category_focus || undefined,
@@ -200,6 +206,7 @@ export function registrationToUser(reg: UserRegistration): User {
     name: reg.name,
     email: reg.email,
     phone: reg.phone,
+    whatsapp: reg.whatsapp || reg.phone,
     role: reg.role,
     vendorName: reg.vendorName,
     status: reg.status,
@@ -362,6 +369,11 @@ export async function fetchMarketplaceBootstrap(): Promise<BootstrapResult> {
             sessionUser.email?.split('@')[0] ||
             'Utilizador',
           email: sessionUser.email || '',
+          phone: (sessionUser.user_metadata?.phone as string | undefined) || undefined,
+          whatsapp:
+            (sessionUser.user_metadata?.whatsapp as string | undefined) ||
+            (sessionUser.user_metadata?.phone as string | undefined) ||
+            undefined,
           role: isAdminEmail ? 'admin' : 'aluno',
           status: isAdminEmail ? 'approved' : 'pending',
         };
@@ -491,6 +503,11 @@ export async function signInWithSupabase(
             (data.user.user_metadata?.name as string | undefined) ||
             normalizedEmail.split('@')[0],
           email: normalizedEmail,
+          phone: (data.user.user_metadata?.phone as string | undefined) || undefined,
+          whatsapp:
+            (data.user.user_metadata?.whatsapp as string | undefined) ||
+            (data.user.user_metadata?.phone as string | undefined) ||
+            undefined,
           role: isAdmin ? 'admin' : 'aluno',
           status: isAdmin ? 'approved' : 'pending',
         };
@@ -519,13 +536,16 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
     const normalizedEmail = payload.email.trim().toLowerCase();
     const provinceCoords =
       ANGOLA_PROVINCE_COORDS[payload.location.province] || ANGOLA_PROVINCE_COORDS.Luanda;
+    const cleanedPhone = payload.phone?.trim() || null;
+    const cleanedWhatsapp = payload.whatsapp?.trim() || cleanedPhone;
     const { data, error } = await supabase.auth.signUp({
       email: normalizedEmail,
       password: payload.password,
       options: {
         data: {
           name: payload.name.trim(),
-          phone: payload.phone?.trim() || null,
+          phone: cleanedPhone,
+          whatsapp: cleanedWhatsapp,
           role: payload.role,
           vendor_name: payload.vendorName?.trim() || null,
           category_focus: payload.categoryFocus || null,
@@ -557,7 +577,8 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
           id: data.user.id,
           name: payload.name.trim(),
           email: normalizedEmail,
-          phone: payload.phone?.trim() || undefined,
+          phone: cleanedPhone || undefined,
+          whatsapp: cleanedWhatsapp || undefined,
           role: normalizedEmail === ADMIN_EMAIL ? 'admin' : payload.role,
           vendorName: payload.vendorName?.trim() || undefined,
           status: normalizedEmail === ADMIN_EMAIL ? 'approved' : 'pending',

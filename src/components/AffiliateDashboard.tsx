@@ -1,29 +1,58 @@
 import React, { useState } from 'react';
-import { Link as LinkIcon, CheckCircle2, ArrowRight, Package } from 'lucide-react';
+import {
+  Link as LinkIcon,
+  CheckCircle2,
+  ArrowRight,
+  Package,
+  Phone,
+  MessageCircle,
+} from 'lucide-react';
 import { Product } from '../types';
-import { formatCurrency } from '../data';
+import { formatCurrency, formatTelHref, formatWhatsAppHref } from '../data';
 import { getDefaultCoverByCategory } from '../assets/media';
 import { WithdrawalModal } from './WithdrawalModal';
 
 interface AffiliateDashboardProps {
   userName: string;
   userId: string;
+  phone?: string;
+  whatsapp?: string;
   products: Product[];
 }
 
-export function AffiliateDashboard({ userName, userId, products }: AffiliateDashboardProps) {
+export function AffiliateDashboard({
+  userName,
+  userId,
+  phone,
+  whatsapp,
+  products,
+}: AffiliateDashboardProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isWithdrawalModalOpen, setIsWithdrawalModalOpen] = useState(false);
 
   const AFFILIATE_RATE = 0.20;
   const CREATOR_RATE = 0.70;
 
+  const getAffiliateLink = (productId: string) => {
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'https://kwanzamarket.ao';
+    return `${origin}/?produto=${encodeURIComponent(productId)}&ref=${encodeURIComponent(userId)}`;
+  };
+
   const handleCopyLink = (productId: string) => {
-    const link = `https://kwanzamarket.ao/p/${productId}?ref=${userId}`;
-    navigator.clipboard.writeText(link).catch(() => {});
+    const link = getAffiliateLink(productId);
+    navigator.clipboard?.writeText(link).catch(() => {});
     setCopiedId(productId);
     setTimeout(() => setCopiedId(null), 2000);
   };
+
+  const telHref = formatTelHref(phone);
+  const waHref = formatWhatsAppHref(
+    whatsapp || phone,
+    `Olá ${userName}, contacto de parceria no Kwanza Market.`
+  );
 
   const stats = {
     totalEarnings: 0,
@@ -44,6 +73,30 @@ export function AffiliateDashboard({ userName, userId, products }: AffiliateDash
         <p className="text-sm text-[#525252] mt-1">
           Parceiro ativo: <span className="font-semibold text-[#141413]">{userName}</span>
         </p>
+        {(telHref || waHref) && (
+          <div className="flex flex-wrap items-center gap-2 mt-2.5">
+            {telHref && (
+              <a
+                href={telHref}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-gray-300 text-xs font-semibold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+              >
+                <Phone className="h-3.5 w-3.5 text-[#15803D]" />
+                {phone}
+              </a>
+            )}
+            {waHref && (
+              <a
+                href={waHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#15803D] hover:bg-emerald-100 transition-colors"
+              >
+                <MessageCircle className="h-3.5 w-3.5" />
+                WhatsApp: {whatsapp || phone}
+              </a>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Stats Overview */}
@@ -190,25 +243,38 @@ export function AffiliateDashboard({ userName, userId, products }: AffiliateDash
                       </div>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => handleCopyLink(product.id)}
-                      className={`mt-auto w-full py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
-                        copiedId === product.id
-                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          : 'bg-[#141413] text-white hover:bg-[#15803D]'
-                      }`}
-                    >
-                      {copiedId === product.id ? (
-                        <>
-                          <CheckCircle2 className="h-4 w-4" /> Link Copiado
-                        </>
-                      ) : (
-                        <>
-                          <LinkIcon className="h-4 w-4" /> Copiar Link de Afiliado
-                        </>
-                      )}
-                    </button>
+                    <div className="mt-auto flex flex-col sm:flex-row gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLink(product.id)}
+                        className={`flex-1 py-2.5 px-4 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
+                          copiedId === product.id
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-[#141413] text-white hover:bg-[#15803D]'
+                        }`}
+                      >
+                        {copiedId === product.id ? (
+                          <>
+                            <CheckCircle2 className="h-4 w-4" /> Link Copiado
+                          </>
+                        ) : (
+                          <>
+                            <LinkIcon className="h-4 w-4" /> Copiar Link de Afiliado
+                          </>
+                        )}
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(
+                          `Recomendo este produto no Kwanza Market: ${product.title} — ${getAffiliateLink(product.id)}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="py-2.5 px-3.5 rounded-lg bg-[#16A34A] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#15803D] transition-colors shrink-0"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        WhatsApp
+                      </a>
+                    </div>
                   </div>
                 </div>
               );
