@@ -258,32 +258,99 @@ export function extractPurchasedProducts(orders: MarketplaceOrder[]): Product[] 
   return purchased;
 }
 
+function userFromSessionMetadata(sessionUser: {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown>;
+}): User {
+  const meta = sessionUser.user_metadata || {};
+  const normalizedEmail = (sessionUser.email || '').trim().toLowerCase();
+  const isAdminEmail = normalizedEmail === ADMIN_EMAIL;
+  const rawRole = typeof meta.role === 'string' ? meta.role : '';
+  const resolvedRole: UserRole = isAdminEmail
+    ? 'admin'
+    : rawRole === 'vendedor' || rawRole === 'afiliado' || rawRole === 'aluno'
+    ? rawRole
+    : 'aluno';
+
+  const phone = typeof meta.phone === 'string' && meta.phone.trim() ? meta.phone.trim() : undefined;
+  const whatsapp =
+    (typeof meta.whatsapp === 'string' && meta.whatsapp.trim() ? meta.whatsapp.trim() : undefined) ||
+    phone;
+  const province =
+    typeof meta.province === 'string' && meta.province.trim() ? meta.province.trim() : 'Luanda';
+  const fallbackCoords = ANGOLA_PROVINCE_COORDS[province] || ANGOLA_PROVINCE_COORDS.Luanda;
+  const address =
+    typeof meta.address === 'string' && meta.address.trim()
+      ? meta.address.trim()
+      : `${province}, Angola`;
+  const municipality =
+    typeof meta.municipality === 'string' && meta.municipality.trim()
+      ? meta.municipality.trim()
+      : undefined;
+
+  return {
+    id: sessionUser.id,
+    name:
+      (typeof meta.name === 'string' && meta.name.trim()) ||
+      normalizedEmail.split('@')[0] ||
+      'Utilizador',
+    email: normalizedEmail,
+    phone,
+    whatsapp,
+    role: resolvedRole,
+    vendorName:
+      resolvedRole === 'vendedor' && typeof meta.vendor_name === 'string' && meta.vendor_name.trim()
+        ? meta.vendor_name.trim()
+        : undefined,
+    status: isAdminEmail ? 'approved' : 'pending',
+    location: {
+      lat: typeof meta.lat === 'number' ? meta.lat : fallbackCoords.lat,
+      lng: typeof meta.lng === 'number' ? meta.lng : fallbackCoords.lng,
+      address,
+      province,
+      municipality,
+    },
+  };
+}
+
 export async function fetchUserRegistrationByAuth(
   authUserId: string,
   email?: string | null
 ): Promise<UserRegistration | null> {
   if (!supabase) return null;
 
-  const { data: byAuth, error: byAuthErr } = await supabase
-    .from('registrations')
-    .select('*')
-    .eq('auth_user_id', authUserId)
-    .maybeSingle();
-
-  if (!byAuthErr && byAuth) {
-    return dbRegistrationToRegistration(byAuth as DbRegistrationRow);
-  }
-
-  if (email) {
-    const { data: byEmail, error: byEmailErr } = await supabase
+  try {
+    const { data: byAuth, error: byAuthErr } = await supabase
       .from('registrations')
       .select('*')
-      .eq('email', email.toLowerCase())
+      .eq('auth_user_id', authUserId)
       .maybeSingle();
 
-    if (!byEmailErr && byEmail) {
-      return dbRegistrationToRegistration(byEmail as DbRegistrationRow);
+    if (!byAuthErr && byAuth) {
+      return dbRegistrationToRegistration(byAuth as DbRegistrationRow);
     }
+
+    if (email) {
+      const { data: byEmail, error: byEmailErr } = await supabase
+        .from('registrations')
+        .select('*')
+        .eq('email', email.trim().toLowerCase())
+        .maybeSingle();
+
+      if (!byEmailErr && byEmail) {
+        const row = byEmail as DbRegistrationRow;
+        if (!row.auth_user_id) {
+          void supabase
+            .from('registrations')
+            .update({ auth_user_id: authUserId })
+            .eq('id', row.id);
+        }
+        return dbRegistrationToRegistration(row);
+      }
+    }
+  } catch {
+    // Non-fatal: caller falls back safely to user_metadata
   }
 
   return null;
@@ -329,18 +396,63 @@ export async function fetchMarketplaceBootstrap(): Promise<BootstrapResult> {
       };
     }
 
-    if (productsRes.error) {
-      throw productsRes.error;
+    let finalProductsRes = productsRes;
+    let finalPinsRes = pinsRes;
+    let finalSessionRes = sessionRes;
+
+    const isJwtError = (err: unknown): boolean => {
+      if (!err || typeof err !== 'object') return false;
+      const e = err as { code?: string; message?: string; status?: number };
+      const msg = (e.message || '').toLowerCase();
+      return (
+        e.code === 'PGRST301' ||
+        e.status === 401 ||
+        msg.includes('jwt expired') ||
+        msg.includes('invalid jwt') ||
+        msg.includes('bad_jwt')
+      );
+    };
+
+    if (finalProductsRes.error && isJwtError(finalProductsRes.error)) {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // ignore stale token cleanup error
+      }
+      const [retryProducts, retryPins] = await Promise.all([
+        supabase.from('products').select('*').order('created_at', { ascending: false }),
+        supabase
+          .from('marketplace_map_pins')
+          .select('*')
+          .order('created_at', { ascending: false }),
+      ]);
+      finalProductsRes = retryProducts;
+      finalPinsRes = retryPins;
+      finalSessionRes = { data: { session: null }, error: null } as typeof sessionRes;
     }
 
-    const products = ((productsRes.data || []) as DbProductRow[]).map(
+    if (finalProductsRes.error) {
+      throw finalProductsRes.error;
+    }
+
+    const products = ((finalProductsRes.data || []) as DbProductRow[]).map(
       dbProductToProduct
     );
-    const publicPins = ((pinsRes.data || []) as DbRegistrationRow[]).map(
-      dbRegistrationToRegistration
-    );
+    const publicPins =
+      !finalPinsRes.error && finalPinsRes.data
+        ? (finalPinsRes.data as DbRegistrationRow[]).map(dbRegistrationToRegistration)
+        : INITIAL_REGISTRATIONS;
 
-    const sessionUser = sessionRes.data.session?.user ?? null;
+    let sessionUser = finalSessionRes.data.session?.user ?? null;
+    if (finalSessionRes.error && !sessionUser) {
+      try {
+        await supabase.auth.signOut({ scope: 'local' });
+      } catch {
+        // ignore stale token cleanup error
+      }
+      sessionUser = null;
+    }
+
     if (!sessionUser) {
       return {
         configured: true,
@@ -357,26 +469,10 @@ export async function fetchMarketplaceBootstrap(): Promise<BootstrapResult> {
       sessionUser.id,
       sessionUser.email
     );
-    const isAdminEmail =
-      (sessionUser.email || '').toLowerCase() === ADMIN_EMAIL;
 
     const currentUser: User = ownReg
       ? registrationToUser(ownReg)
-      : {
-          id: sessionUser.id,
-          name:
-            (sessionUser.user_metadata?.name as string | undefined) ||
-            sessionUser.email?.split('@')[0] ||
-            'Utilizador',
-          email: sessionUser.email || '',
-          phone: (sessionUser.user_metadata?.phone as string | undefined) || undefined,
-          whatsapp:
-            (sessionUser.user_metadata?.whatsapp as string | undefined) ||
-            (sessionUser.user_metadata?.phone as string | undefined) ||
-            undefined,
-          role: isAdminEmail ? 'admin' : 'aluno',
-          status: isAdminEmail ? 'approved' : 'pending',
-        };
+      : userFromSessionMetadata(sessionUser);
 
     let registrations = publicPins;
     if (currentUser.role === 'admin') {
@@ -437,7 +533,11 @@ export function translateAuthError(message: string): string {
     lower.includes('load failed') ||
     lower.includes('networkerror') ||
     lower.includes('network request failed') ||
-    lower.includes('fetch')
+    lower.includes('aborterror') ||
+    lower.includes('the operation was aborted') ||
+    lower.includes('timed out') ||
+    lower.includes('err_connection') ||
+    lower.includes('err_name_not_resolved')
   ) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       return 'Sem ligação à internet. Verifique a sua rede e tente novamente.';
@@ -493,24 +593,10 @@ export async function signInWithSupabase(
     }
 
     const reg = await fetchUserRegistrationByAuth(data.user.id, data.user.email);
-    const isAdmin = normalizedEmail === ADMIN_EMAIL;
 
     const user: User = reg
       ? registrationToUser(reg)
-      : {
-          id: data.user.id,
-          name:
-            (data.user.user_metadata?.name as string | undefined) ||
-            normalizedEmail.split('@')[0],
-          email: normalizedEmail,
-          phone: (data.user.user_metadata?.phone as string | undefined) || undefined,
-          whatsapp:
-            (data.user.user_metadata?.whatsapp as string | undefined) ||
-            (data.user.user_metadata?.phone as string | undefined) ||
-            undefined,
-          role: isAdmin ? 'admin' : 'aluno',
-          status: isAdmin ? 'approved' : 'pending',
-        };
+      : userFromSessionMetadata(data.user);
 
     return { ok: true, user };
   } catch (err) {

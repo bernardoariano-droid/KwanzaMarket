@@ -45,20 +45,96 @@ try {
 
 export const isSupabaseConfigured = Boolean(isValidUrl && SUPABASE_ANON_KEY);
 
+let preferSameOriginProxy = false;
+
+function getProxyUrl(targetUrl: string): string | null {
+  if (typeof window === 'undefined' || !window.location?.origin) return null;
+  if (!SUPABASE_BASE_URL || !targetUrl.startsWith(SUPABASE_BASE_URL)) return null;
+  const suffix = targetUrl.slice(SUPABASE_BASE_URL.length);
+  return `${window.location.origin}/api/supabase${suffix}`;
+}
+
+function isHtmlFallbackResponse(res: Response): boolean {
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  return ct.includes('text/html');
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 12000
+): Promise<Response> {
+  if (init.signal) {
+    return globalThis.fetch(url, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await globalThis.fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function resilientFetch(
   input: RequestInfo | URL,
   init?: RequestInit
 ): Promise<Response> {
-  const maxAttempts = 2;
+  const urlStr =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+      ? input.toString()
+      : input.url;
+
+  const baseInit: RequestInit =
+    input instanceof Request
+      ? {
+          method: init?.method ?? input.method,
+          headers: init?.headers ?? input.headers,
+          body: init?.body ?? (input.method !== 'GET' && input.method !== 'HEAD' ? await input.clone().arrayBuffer() : undefined),
+          signal: init?.signal ?? input.signal,
+          credentials: init?.credentials ?? input.credentials,
+          mode: init?.mode ?? input.mode,
+        }
+      : { ...(init || {}) };
+
+  const proxyUrl = getProxyUrl(urlStr);
+  const targets: string[] = [];
+
+  if (proxyUrl) {
+    if (preferSameOriginProxy) {
+      targets.push(proxyUrl, urlStr);
+    } else {
+      targets.push(urlStr, proxyUrl);
+    }
+  } else {
+    targets.push(urlStr, urlStr);
+  }
+
   let lastError: unknown;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+  for (let i = 0; i < targets.length; i++) {
+    const target = targets[i];
+    const isProxyTarget = Boolean(proxyUrl && target === proxyUrl);
     try {
-      return await fetch(input, init);
+      const response = await fetchWithTimeout(target, baseInit, isProxyTarget ? 15000 : 7000);
+      // If a static host served index.html (SPA fallback) or 404 for /api/supabase, try direct instead
+      if (isProxyTarget && (response.status === 404 || isHtmlFallbackResponse(response))) {
+        preferSameOriginProxy = false;
+        continue;
+      }
+      if (isProxyTarget) {
+        preferSameOriginProxy = true;
+      }
+      return response;
     } catch (err) {
       lastError = err;
-      if (attempt < maxAttempts) {
-        await new Promise((resolve) => setTimeout(resolve, 350));
+      if (i === 0 && target === urlStr && proxyUrl) {
+        preferSameOriginProxy = true;
+      }
+      if (i < targets.length - 1) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
       }
     }
   }

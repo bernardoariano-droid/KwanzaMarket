@@ -5,7 +5,11 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-|icon\\.svg).*)",
+      "source": "/api/supabase/(.*)",
+      "destination": "https://orwzoxxwvqbjglrosbcf.supabase.co/$1"
+    },
+    {
+      "source": "/((?!api/|assets/|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-|icon\\.svg).*)",
       "destination": "/index.html"
     }
   ],

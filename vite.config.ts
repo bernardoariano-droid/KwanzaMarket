@@ -6,6 +6,39 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
+  const rawSupabaseUrl = (
+    env.VITE_SUPABASE_URL ||
+    env.SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    process.env.SUPABASE_URL ||
+    ''
+  )
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, '');
+  let supabaseOrigin = '';
+  if (rawSupabaseUrl) {
+    try {
+      const withProto = /^https?:\/\//i.test(rawSupabaseUrl)
+        ? rawSupabaseUrl
+        : `https://${rawSupabaseUrl}`;
+      supabaseOrigin = new URL(withProto).origin;
+    } catch {
+      supabaseOrigin = rawSupabaseUrl
+        .replace(/\/(rest|auth|storage|functions)\/v1.*$/i, '')
+        .replace(/\/+$/, '');
+    }
+  }
+  const supabaseProxyConfig = supabaseOrigin
+    ? {
+        '/api/supabase': {
+          target: supabaseOrigin,
+          changeOrigin: true,
+          secure: true,
+          rewrite: (reqPath: string) => reqPath.replace(/^\/api\/supabase/, ''),
+        },
+      }
+    : undefined;
+
   return {
     plugins: [
       react(), 
@@ -73,6 +106,10 @@ export default defineConfig(({mode}) => {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
+      proxy: supabaseProxyConfig,
+    },
+    preview: {
+      proxy: supabaseProxyConfig,
     },
   };
 });

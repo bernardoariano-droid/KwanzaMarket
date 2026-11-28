@@ -311,7 +311,11 @@ CREATE POLICY "registrations_select_own_or_admin"
   ON public.registrations
   FOR SELECT
   TO authenticated
-  USING (auth_user_id = auth.uid() OR public.is_kwanza_admin());
+  USING (
+    auth_user_id = auth.uid()
+    OR lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    OR public.is_kwanza_admin()
+  );
 
 DROP POLICY IF EXISTS "registrations_insert_self_pending" ON public.registrations;
 CREATE POLICY "registrations_insert_self_pending"
@@ -329,11 +333,15 @@ CREATE POLICY "registrations_update_admin_or_own_location"
   ON public.registrations
   FOR UPDATE
   TO authenticated
-  USING (auth_user_id = auth.uid() OR public.is_kwanza_admin())
+  USING (
+    auth_user_id = auth.uid()
+    OR lower(email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    OR public.is_kwanza_admin()
+  )
   WITH CHECK (
     public.is_kwanza_admin()
     OR (
-      auth_user_id = auth.uid()
+      (auth_user_id = auth.uid() OR lower(email) = lower(coalesce(auth.jwt() ->> 'email', '')))
       AND role = (SELECT r.role FROM public.registrations r WHERE r.id = id)
       AND status = (SELECT r.status FROM public.registrations r WHERE r.id = id)
     )
@@ -356,7 +364,7 @@ CREATE POLICY "products_approved_seller_insert"
     public.is_kwanza_admin()
     OR EXISTS (
       SELECT 1 FROM public.registrations r
-      WHERE r.auth_user_id = auth.uid()
+      WHERE (r.auth_user_id = auth.uid() OR lower(r.email) = lower(coalesce(auth.jwt() ->> 'email', '')))
         AND r.role = 'vendedor'
         AND r.status = 'approved'
     )

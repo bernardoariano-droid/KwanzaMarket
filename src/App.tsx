@@ -131,12 +131,13 @@ export default function App() {
 
   const inFlightSyncRef = useRef<Promise<void> | null>(null);
   const activeUserEmailRef = useRef<string | null>(null);
+  const initialNetworkRetryRef = useRef(false);
 
   useEffect(() => {
     activeUserEmailRef.current = currentUser?.email?.toLowerCase() ?? null;
   }, [currentUser]);
 
-  const syncWithSupabase = useCallback(async () => {
+  const syncWithSupabase = useCallback(async (preserveUser?: User | null) => {
     if (inFlightSyncRef.current) {
       return inFlightSyncRef.current;
     }
@@ -144,12 +145,24 @@ export default function App() {
     const job = (async () => {
       const res = await fetchMarketplaceBootstrap();
       if (res.networkError) {
+        if (!initialNetworkRetryRef.current) {
+          initialNetworkRetryRef.current = true;
+          setTimeout(() => {
+            void syncWithSupabase(preserveUser);
+          }, 2000);
+        }
         return;
       }
       setSchemaMissing(res.schemaMissing);
       setProducts(res.products);
       setRegistrations(res.registrations);
-      setCurrentUser(res.currentUser);
+      if (res.currentUser) {
+        setCurrentUser(res.currentUser);
+      } else if (preserveUser) {
+        setCurrentUser(preserveUser);
+      } else {
+        setCurrentUser(null);
+      }
       setPurchasedItems(res.purchasedItems);
     })().finally(() => {
       inFlightSyncRef.current = null;
@@ -162,7 +175,21 @@ export default function App() {
   useEffect(() => {
     void syncWithSupabase();
 
-    if (!supabase) return;
+    const handleOnline = () => {
+      void syncWithSupabase();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
+    }
+
+    if (!supabase) {
+      return () => {
+        if (typeof window !== 'undefined') {
+          window.removeEventListener('online', handleOnline);
+        }
+      };
+    }
+
     const { data: authListener } = supabase.auth.onAuthStateChange(
       (event, session) => {
         if (event === 'SIGNED_OUT') {
@@ -181,6 +208,9 @@ export default function App() {
     );
 
     return () => {
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+      }
       authListener.subscription.unsubscribe();
     };
   }, [syncWithSupabase]);
@@ -436,7 +466,11 @@ export default function App() {
     } else {
       setCurrentView('student_dashboard');
     }
-    await syncWithSupabase();
+    try {
+      await syncWithSupabase(user);
+    } catch {
+      // Non-fatal: login already succeeded and currentUser is populated
+    }
   };
 
   const handleAdminClick = () => {
