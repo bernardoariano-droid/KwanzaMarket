@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ShieldCheck,
-  Clock,
   CheckCircle2,
   XCircle,
   MapPin,
@@ -15,10 +14,22 @@ import {
   RotateCcw,
   ArrowLeft,
   Building2,
+  Package,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  Users,
 } from 'lucide-react';
-import { RegistrationStatus, UserRegistration, UserRole } from '../types';
+import {
+  Product,
+  RegistrationStatus,
+  UserRegistration,
+  UserRole,
+} from '../types';
 import {
   ANGOLA_PROVINCES,
+  formatCurrency,
+  formatStockWithUnit,
   formatTelHref,
   formatWhatsAppHref,
   getCategoryById,
@@ -27,30 +38,36 @@ import {
 interface AdminDashboardProps {
   adminName: string;
   registrations: UserRegistration[];
+  products: Product[];
   onUpdateStatus: (
     id: string,
     status: RegistrationStatus,
     reviewNote?: string
   ) => Promise<{ ok: boolean; error?: string } | void>;
+  onRefresh?: () => Promise<void> | void;
   onBackToStore: () => void;
 }
 
-type StatusTab = 'pending' | 'approved' | 'rejected' | 'all';
+type StatusTab = 'all' | 'pending' | 'approved' | 'rejected';
 type RoleFilter = 'all' | 'vendedor' | 'aluno' | 'afiliado';
 
 export function AdminDashboard({
   adminName,
   registrations,
+  products,
   onUpdateStatus,
+  onRefresh,
   onBackToStore,
 }: AdminDashboardProps) {
-  const [statusTab, setStatusTab] = useState<StatusTab>('pending');
+  const [statusTab, setStatusTab] = useState<StatusTab>('all');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
   const [provinceFilter, setProvinceFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [expandedSellerProductsId, setExpandedSellerProductsId] = useState<string | null>(null);
   const [adminActionError, setAdminActionError] = useState<string | null>(null);
 
   const nonAdminRegistrations = useMemo(
@@ -58,14 +75,50 @@ export function AdminDashboard({
     [registrations]
   );
 
+  const productsBySeller = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    const sellers = nonAdminRegistrations.filter((r) => r.role === 'vendedor');
+
+    for (const seller of sellers) {
+      map.set(seller.id, []);
+    }
+
+    for (const product of products) {
+      let matchedSeller = product.sellerRegId
+        ? sellers.find((s) => s.id === product.sellerRegId)
+        : undefined;
+
+      if (!matchedSeller) {
+        const vendorLower = (product.vendor || '').trim().toLowerCase();
+        if (vendorLower) {
+          matchedSeller = sellers.find(
+            (s) =>
+              (s.vendorName || '').trim().toLowerCase() === vendorLower ||
+              (s.name || '').trim().toLowerCase() === vendorLower
+          );
+        }
+      }
+
+      if (matchedSeller) {
+        map.get(matchedSeller.id)?.push(product);
+      }
+    }
+
+    return map;
+  }, [nonAdminRegistrations, products]);
+
   const counts = useMemo(() => {
     return {
       pending: nonAdminRegistrations.filter((r) => r.status === 'pending').length,
       approved: nonAdminRegistrations.filter((r) => r.status === 'approved').length,
       rejected: nonAdminRegistrations.filter((r) => r.status === 'rejected').length,
       total: nonAdminRegistrations.length,
+      vendedores: nonAdminRegistrations.filter((r) => r.role === 'vendedor').length,
+      compradores: nonAdminRegistrations.filter((r) => r.role === 'aluno').length,
+      afiliados: nonAdminRegistrations.filter((r) => r.role === 'afiliado').length,
+      totalProdutos: products.length,
     };
-  }, [nonAdminRegistrations]);
+  }, [nonAdminRegistrations, products.length]);
 
   const filteredList = useMemo(() => {
     const q = searchTerm.toLowerCase().trim();
@@ -141,6 +194,16 @@ export function AdminDashboard({
     setRejectReason('');
   };
 
+  const handleRefresh = async () => {
+    if (!onRefresh || isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await onRefresh();
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-10 space-y-8">
       {/* Header */}
@@ -159,58 +222,128 @@ export function AdminDashboard({
             Painel Administrativo · Kwanza Market
           </p>
           <h1 className="font-display text-3xl font-extrabold text-gray-900 tracking-tight mt-0.5">
-            Autorização de Cadastros & Localidades
+            Gestão de Cadastros, Perfis & Produtos
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Administrador ativo: <strong className="text-gray-900">{adminName}</strong>. Aprove ou rejeite cadastros verificando província, município e endereço completo.
+            Administrador ativo: <strong className="text-gray-900">{adminName}</strong>. Visualize todos os vendedores, compradores e afiliados cadastrados e acompanhe o número de produtos por vendedor.
           </p>
         </div>
+
+        {onRefresh && (
+          <button
+            type="button"
+            disabled={isRefreshing}
+            onClick={handleRefresh}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white border border-gray-300 text-xs font-bold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] disabled:opacity-60 transition-colors self-start md:self-auto shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+            {isRefreshing ? 'A sincronizar...' : 'Atualizar Dados'}
+          </button>
+        )}
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
-          <div className="flex items-center justify-between text-amber-800 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Pendentes</span>
-            <Clock className="h-4 w-4" />
+      {/* Role Breakdown Cards (Clickable Filters) */}
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <button
+          type="button"
+          onClick={() => {
+            setRoleFilter('all');
+            setStatusTab('all');
+          }}
+          className={`text-left rounded-2xl p-5 border transition-all ${
+            roleFilter === 'all'
+              ? 'bg-[#15803D] text-white border-[#15803D] shadow-sm'
+              : 'bg-white border-gray-200 hover:border-[#15803D]'
+          }`}
+        >
+          <div className="flex items-center justify-between mb-2">
+            <span className={`text-xs font-bold uppercase tracking-wider ${roleFilter === 'all' ? 'text-emerald-100' : 'text-gray-500'}`}>
+              Todos Cadastrados
+            </span>
+            <Users className={`h-4 w-4 ${roleFilter === 'all' ? 'text-white' : 'text-[#15803D]'}`} />
           </div>
-          <p className="font-display text-3xl font-extrabold text-amber-950 tabular-nums">
-            {counts.pending}
-          </p>
-          <p className="text-xs text-amber-800 mt-1">Aguardam autorização</p>
-        </div>
-
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5">
-          <div className="flex items-center justify-between text-[#15803D] mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Autorizados</span>
-            <CheckCircle2 className="h-4 w-4" />
-          </div>
-          <p className="font-display text-3xl font-extrabold text-emerald-950 tabular-nums">
-            {counts.approved}
-          </p>
-          <p className="text-xs text-[#15803D] mt-1">Ativos no marketplace</p>
-        </div>
-
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-5">
-          <div className="flex items-center justify-between text-red-700 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Rejeitados</span>
-            <XCircle className="h-4 w-4" />
-          </div>
-          <p className="font-display text-3xl font-extrabold text-red-950 tabular-nums">
-            {counts.rejected}
-          </p>
-          <p className="text-xs text-red-700 mt-1">Cadastros recusados</p>
-        </div>
-
-        <div className="bg-white border border-gray-200 rounded-2xl p-5">
-          <div className="flex items-center justify-between text-gray-600 mb-2">
-            <span className="text-xs font-bold uppercase tracking-wider">Total Registados</span>
-            <MapPin className="h-4 w-4 text-[#15803D]" />
-          </div>
-          <p className="font-display text-3xl font-extrabold text-gray-900 tabular-nums">
+          <p className="font-display text-3xl font-extrabold tabular-nums">
             {counts.total}
           </p>
-          <p className="text-xs text-gray-500 mt-1">Com morada e província</p>
+          <p className={`text-xs mt-1 ${roleFilter === 'all' ? 'text-emerald-100' : 'text-gray-500'}`}>
+            {counts.pending} pendente(s) · {counts.approved} autorizado(s)
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'vendedor' ? 'all' : 'vendedor')}
+          className={`text-left rounded-2xl p-5 border transition-all ${
+            roleFilter === 'vendedor'
+              ? 'bg-emerald-700 text-white border-emerald-700 shadow-sm'
+              : 'bg-emerald-50 border-emerald-200 hover:border-emerald-400'
+          }`}
+        >
+          <div className={`flex items-center justify-between mb-2 ${roleFilter === 'vendedor' ? 'text-emerald-100' : 'text-[#15803D]'}`}>
+            <span className="text-xs font-bold uppercase tracking-wider">Vendedores</span>
+            <Store className="h-4 w-4" />
+          </div>
+          <p className={`font-display text-3xl font-extrabold tabular-nums ${roleFilter === 'vendedor' ? 'text-white' : 'text-emerald-950'}`}>
+            {counts.vendedores}
+          </p>
+          <p className={`text-xs mt-1 ${roleFilter === 'vendedor' ? 'text-emerald-100' : 'text-[#15803D]'}`}>
+            Lojas registadas no portal
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'aluno' ? 'all' : 'aluno')}
+          className={`text-left rounded-2xl p-5 border transition-all ${
+            roleFilter === 'aluno'
+              ? 'bg-blue-700 text-white border-blue-700 shadow-sm'
+              : 'bg-blue-50 border-blue-200 hover:border-blue-400'
+          }`}
+        >
+          <div className={`flex items-center justify-between mb-2 ${roleFilter === 'aluno' ? 'text-blue-100' : 'text-blue-700'}`}>
+            <span className="text-xs font-bold uppercase tracking-wider">Compradores</span>
+            <UserCheck className="h-4 w-4" />
+          </div>
+          <p className={`font-display text-3xl font-extrabold tabular-nums ${roleFilter === 'aluno' ? 'text-white' : 'text-blue-950'}`}>
+            {counts.compradores}
+          </p>
+          <p className={`text-xs mt-1 ${roleFilter === 'aluno' ? 'text-blue-100' : 'text-blue-700'}`}>
+            Contas de clientes
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'afiliado' ? 'all' : 'afiliado')}
+          className={`text-left rounded-2xl p-5 border transition-all ${
+            roleFilter === 'afiliado'
+              ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+              : 'bg-amber-50 border-amber-200 hover:border-amber-400'
+          }`}
+        >
+          <div className={`flex items-center justify-between mb-2 ${roleFilter === 'afiliado' ? 'text-amber-100' : 'text-amber-800'}`}>
+            <span className="text-xs font-bold uppercase tracking-wider">Afiliados</span>
+            <Share2 className="h-4 w-4" />
+          </div>
+          <p className={`font-display text-3xl font-extrabold tabular-nums ${roleFilter === 'afiliado' ? 'text-white' : 'text-amber-950'}`}>
+            {counts.afiliados}
+          </p>
+          <p className={`text-xs mt-1 ${roleFilter === 'afiliado' ? 'text-amber-100' : 'text-amber-800'}`}>
+            Parceiros divulgadores
+          </p>
+        </button>
+
+        <div className="bg-white border border-gray-200 rounded-2xl p-5 col-span-2 lg:col-span-1">
+          <div className="flex items-center justify-between text-gray-600 mb-2">
+            <span className="text-xs font-bold uppercase tracking-wider">Produtos Ativos</span>
+            <Package className="h-4 w-4 text-[#15803D]" />
+          </div>
+          <p className="font-display text-3xl font-extrabold text-gray-900 tabular-nums">
+            {counts.totalProdutos}
+          </p>
+          <p className="text-xs text-gray-500 mt-1">
+            Publicados pelos vendedores
+          </p>
         </div>
       </div>
 
@@ -220,10 +353,10 @@ export function AdminDashboard({
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
+                { id: 'all', label: `Todos (${counts.total})` },
                 { id: 'pending', label: `Pendentes (${counts.pending})` },
                 { id: 'approved', label: `Autorizados (${counts.approved})` },
                 { id: 'rejected', label: `Rejeitados (${counts.rejected})` },
-                { id: 'all', label: `Todos (${counts.total})` },
               ] as { id: StatusTab; label: string }[]
             ).map((tab) => (
               <button
@@ -304,6 +437,9 @@ export function AdminDashboard({
               const badge = roleBadge(reg.role);
               const RoleIcon = badge.icon;
               const isRejecting = rejectingId === reg.id;
+              const sellerProducts =
+                reg.role === 'vendedor' ? productsBySeller.get(reg.id) || [] : [];
+              const isProductsExpanded = expandedSellerProductsId === reg.id;
 
               return (
                 <div
@@ -334,6 +470,33 @@ export function AdminDashboard({
                             ? 'Rejeitado'
                             : 'Aguardando Autorização'}
                         </span>
+                        {reg.role === 'vendedor' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedSellerProductsId(
+                                isProductsExpanded ? null : reg.id
+                              )
+                            }
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors tabular-nums ${
+                              sellerProducts.length > 0
+                                ? 'bg-[#F4F7F5] text-[#15803D] border-emerald-200 hover:bg-emerald-100'
+                                : 'bg-gray-50 text-gray-600 border-gray-200'
+                            }`}
+                          >
+                            <Package className="h-3 w-3" />
+                            {sellerProducts.length}{' '}
+                            {sellerProducts.length === 1
+                              ? 'produto cadastrado'
+                              : 'produtos cadastrados'}
+                            {sellerProducts.length > 0 &&
+                              (isProductsExpanded ? (
+                                <ChevronUp className="h-3 w-3" />
+                              ) : (
+                                <ChevronDown className="h-3 w-3" />
+                              ))}
+                          </button>
+                        )}
                         {reg.categoryFocus && (
                           <span className="text-[11px] font-medium text-gray-500">
                             · {getCategoryById(reg.categoryFocus).shortLabel}
@@ -453,6 +616,41 @@ export function AdminDashboard({
                       )}
                     </div>
                   </div>
+
+                  {isProductsExpanded && sellerProducts.length > 0 && (
+                    <div className="mt-4 pt-4 border-t border-gray-100">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-2.5">
+                        Produtos Cadastrados por {reg.vendorName || reg.name} ({sellerProducts.length})
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                        {sellerProducts.map((prod) => (
+                          <div
+                            key={prod.id}
+                            className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 bg-[#F4F7F5]/70 px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-gray-900 truncate">
+                                {prod.title}
+                              </p>
+                              <p className="text-[11px] text-gray-500 truncate">
+                                {prod.subcategory} ·{' '}
+                                {prod.category === 'produtos_digitais'
+                                  ? 'Digital'
+                                  : `Stock: ${formatStockWithUnit(
+                                      prod.stock,
+                                      prod.stockUnit,
+                                      prod.category
+                                    )}`}
+                              </p>
+                            </div>
+                            <span className="font-bold text-[#15803D] shrink-0 tabular-nums">
+                              {formatCurrency(prod.price)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {isRejecting && (
                     <div className="mt-4 pt-4 border-t border-gray-100 flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">

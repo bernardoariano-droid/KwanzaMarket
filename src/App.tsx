@@ -688,7 +688,9 @@ export default function App() {
             <AdminDashboard
               adminName={currentUser.name}
               registrations={registrations}
+              products={products}
               onUpdateStatus={handleUpdateRegistrationStatus}
+              onRefresh={() => syncWithSupabase(currentUser)}
               onBackToStore={() => setCurrentView('store')}
             />
           </SectionErrorBoundary>

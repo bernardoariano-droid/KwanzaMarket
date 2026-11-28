@@ -215,6 +215,7 @@ export function dbProductToProduct(row: DbProductRow): Product {
       ? (row.course_modules as CourseModule[])
       : undefined,
     videoUrl: row.video_url || undefined,
+    sellerRegId: row.seller_reg_id || undefined,
     vendor: row.vendor || 'Vendedor Kwanza',
     rating: Number(row.rating) || 0,
     reviews: Number(row.reviews) || 0,

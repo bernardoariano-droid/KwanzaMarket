@@ -58,6 +58,7 @@ export interface Product {
   digitalFile?: DigitalFileAsset;
   courseModules?: CourseModule[];
   videoUrl?: string;
+  sellerRegId?: string;
   vendor: string;
   rating: number;
   reviews: number;
