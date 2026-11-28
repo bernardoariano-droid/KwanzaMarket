@@ -18,9 +18,9 @@ export function LocationPicker({
   onChange,
   label = 'Localização (Província, Município e Endereço)',
 }: LocationPickerProps) {
-  const province = value.province || 'Luanda';
+  const province = value?.province || 'Luanda';
   const municipalities = getMunicipalitiesByProvince(province);
-  const currentMunicipality = value.municipality || '';
+  const currentMunicipality = value?.municipality || '';
   const isPresetMunicipality =
     !currentMunicipality || municipalities.includes(currentMunicipality);
   const [useCustomMunicipality, setUseCustomMunicipality] = useState(

@@ -52,6 +52,43 @@ import {
 
 type SortOption = 'recentes' | 'preco_asc' | 'preco_desc';
 
+class SectionErrorBoundary extends React.Component<
+  { children: React.ReactNode; label: string },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error(`Erro na secção ${this.props.label}:`, error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="bg-white border border-gray-200 rounded-2xl p-6 text-center">
+            <p className="text-sm font-semibold text-gray-800">
+              Não foi possível apresentar {this.props.label} neste momento.
+            </p>
+            <button
+              type="button"
+              onClick={() => this.setState({ hasError: false })}
+              className="mt-3 px-4 py-2 rounded-full bg-[#15803D] text-white text-xs font-bold hover:bg-[#166534]"
+            >
+              Tentar Novamente
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const [products, setProducts] = useState<Product[]>(mockProducts);
   const [registrations, setRegistrations] = useState<UserRegistration[]>(
@@ -480,52 +517,62 @@ export default function App() {
 
       <main className="flex-1">
         {currentView === 'admin_dashboard' && currentUser?.role === 'admin' ? (
-          <AdminDashboard
-            adminName={currentUser.name}
-            registrations={registrations}
-            onUpdateStatus={handleUpdateRegistrationStatus}
-            onBackToStore={() => setCurrentView('store')}
-          />
+          <SectionErrorBoundary label="o Painel Administrativo">
+            <AdminDashboard
+              adminName={currentUser.name}
+              registrations={registrations}
+              onUpdateStatus={handleUpdateRegistrationStatus}
+              onBackToStore={() => setCurrentView('store')}
+            />
+          </SectionErrorBoundary>
         ) : currentView === 'dashboard' && currentUser?.role === 'vendedor' ? (
-          <CreatorDashboard
-            vendorName={currentUser.vendorName || currentUser.name}
-            products={products.filter(
-              (p) => p.vendor === (currentUser.vendorName || currentUser.name)
-            )}
-            onAddProduct={handleAddProduct}
-            registrationStatus={currentUser.status}
-            location={currentUser.location}
-            onUpdateLocation={handleUpdateUserLocation}
-          />
+          <SectionErrorBoundary label="o Painel do Vendedor">
+            <CreatorDashboard
+              vendorName={currentUser.vendorName || currentUser.name}
+              products={products.filter(
+                (p) => p.vendor === (currentUser.vendorName || currentUser.name)
+              )}
+              onAddProduct={handleAddProduct}
+              registrationStatus={currentUser.status}
+              location={currentUser.location}
+              onUpdateLocation={handleUpdateUserLocation}
+            />
+          </SectionErrorBoundary>
         ) : currentView === 'student_dashboard' && currentUser ? (
-          <StudentDashboard
-            userName={currentUser.name}
-            purchasedItems={purchasedItems}
-            availableProducts={products}
-            onExplore={() => setCurrentView('store')}
-            onAddToCart={(product) => handleAddToCart(product, 1)}
-            onSelectProduct={setSelectedProduct}
-            registrationStatus={currentUser.status}
-            location={currentUser.location}
-            onUpdateLocation={handleUpdateUserLocation}
-          />
+          <SectionErrorBoundary label="a Área do Comprador">
+            <StudentDashboard
+              userName={currentUser.name}
+              purchasedItems={purchasedItems}
+              availableProducts={products}
+              onExplore={() => setCurrentView('store')}
+              onAddToCart={(product) => handleAddToCart(product, 1)}
+              onSelectProduct={setSelectedProduct}
+              registrationStatus={currentUser.status}
+              location={currentUser.location}
+              onUpdateLocation={handleUpdateUserLocation}
+            />
+          </SectionErrorBoundary>
         ) : currentView === 'affiliate_dashboard' && currentUser?.role === 'afiliado' ? (
-          <AffiliateDashboard
-            userName={currentUser.name}
-            userId={currentUser.id || 'aff-123'}
-            products={products}
-          />
+          <SectionErrorBoundary label="o Painel de Afiliado">
+            <AffiliateDashboard
+              userName={currentUser.name}
+              userId={currentUser.id || 'aff-123'}
+              products={products}
+            />
+          </SectionErrorBoundary>
         ) : (
           <>
             {!hasActiveFilters && (
-              <Hero
-                products={products}
-                onVendorClick={() => openAuthModal('register_vendedor')}
-                onSelectCategory={handleSelectCategory}
-                onSelectProduct={setSelectedProduct}
-                onAddToCart={(p) => handleAddToCart(p, 1)}
-                onViewOffers={handleViewOffers}
-              />
+              <SectionErrorBoundary label="os Destaques">
+                <Hero
+                  products={products}
+                  onVendorClick={() => openAuthModal('register_vendedor')}
+                  onSelectCategory={handleSelectCategory}
+                  onSelectProduct={setSelectedProduct}
+                  onAddToCart={(p) => handleAddToCart(p, 1)}
+                  onViewOffers={handleViewOffers}
+                />
+              </SectionErrorBoundary>
             )}
 
             {/* Main Marketplace Catalog Section */}
@@ -735,13 +782,15 @@ export default function App() {
             </section>
 
             {/* National Directory by Province, Municipality & Address */}
-            <MarketplaceMapSection
-              registrations={registrations}
-              products={products}
-              selectedProvince={selectedProvince}
-              onSelectVendorFilter={handleSelectVendorFromMap}
-              onSelectProvince={setSelectedProvince}
-            />
+            <SectionErrorBoundary label="a Rede Nacional de Localidades">
+              <MarketplaceMapSection
+                registrations={registrations}
+                products={products}
+                selectedProvince={selectedProvince}
+                onSelectVendorFilter={handleSelectVendorFromMap}
+                onSelectProvince={setSelectedProvince}
+              />
+            </SectionErrorBoundary>
 
             {!hasActiveFilters && <RolesSection onRoleClick={openAuthModal} />}
           </>

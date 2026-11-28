@@ -191,7 +191,7 @@ export function ProductDetailModal({
                 {product.reviews > 0 && (
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-gray-600 tabular-nums ml-auto">
                     <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                    {product.rating.toFixed(1)} ({product.reviews})
+                    {(Number(product.rating) || 0).toFixed(1)} ({product.reviews})
                   </span>
                 )}
               </div>

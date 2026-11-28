@@ -11,12 +11,8 @@ export default defineConfig(({mode}) => {
       react(), 
       tailwindcss(),
       VitePWA({
-        registerType: 'prompt',
+        selfDestroying: true,
         includeAssets: ['icon.svg'],
-        workbox: {
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          cleanupOutdatedCaches: true,
-        },
         manifest: {
           name: 'Kwanza Market',
           short_name: 'Kwanza Market',
@@ -46,22 +42,23 @@ export default defineConfig(({mode}) => {
     },
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY || ''),
+      'import.meta.env.VITE_SUPABASE_URL': JSON.stringify(
+        env.VITE_SUPABASE_URL || env.SUPABASE_URL || ''
+      ),
+      'import.meta.env.VITE_SUPABASE_ANON_KEY': JSON.stringify(
+        env.VITE_SUPABASE_ANON_KEY ||
+          env.VITE_SUPABASE_PUBLISHABLE_KEY ||
+          env.SUPABASE_ANON_KEY ||
+          ''
+      ),
     },
     build: {
-      chunkSizeWarningLimit: 700,
+      chunkSizeWarningLimit: 1200,
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules')) {
-              if (id.includes('@supabase')) {
-                return 'supabase';
-              }
-              if (id.includes('lucide-react') || id.includes('motion')) {
-                return 'ui-vendor';
-              }
-              if (id.includes('react-dom') || id.includes('/react/')) {
-                return 'react-vendor';
-              }
+            if (id.includes('node_modules') && id.includes('@supabase')) {
+              return 'supabase';
             }
           },
         },

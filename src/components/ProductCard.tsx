@@ -57,7 +57,7 @@ export function ProductCard({ product, onAddToCart, onSelectProduct }: ProductCa
           {product.reviews > 0 && (
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-gray-800 shrink-0 tabular-nums">
               <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-              {product.rating.toFixed(1)}
+              {(Number(product.rating) || 0).toFixed(1)}
             </span>
           )}
         </div>

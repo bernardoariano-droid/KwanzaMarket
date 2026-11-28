@@ -66,19 +66,19 @@ export function AdminDashboard({
     return nonAdminRegistrations
       .filter((r) => statusTab === 'all' || r.status === statusTab)
       .filter((r) => roleFilter === 'all' || r.role === roleFilter)
-      .filter((r) => provinceFilter === 'all' || r.location.province === provinceFilter)
+      .filter((r) => provinceFilter === 'all' || r.location?.province === provinceFilter)
       .filter((r) => {
         if (!q) return true;
         return (
-          r.name.toLowerCase().includes(q) ||
-          r.email.toLowerCase().includes(q) ||
-          (r.vendorName && r.vendorName.toLowerCase().includes(q)) ||
-          r.location.province.toLowerCase().includes(q) ||
-          (r.location.municipality || '').toLowerCase().includes(q) ||
-          r.location.address.toLowerCase().includes(q)
+          (r.name || '').toLowerCase().includes(q) ||
+          (r.email || '').toLowerCase().includes(q) ||
+          (r.vendorName || '').toLowerCase().includes(q) ||
+          (r.location?.province || '').toLowerCase().includes(q) ||
+          (r.location?.municipality || '').toLowerCase().includes(q) ||
+          (r.location?.address || '').toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      .sort((a, b) => (new Date(b.createdAt).getTime() || 0) - (new Date(a.createdAt).getTime() || 0));
   }, [nonAdminRegistrations, statusTab, roleFilter, provinceFilter, searchTerm]);
 
   const roleBadge = (role: UserRole) => {

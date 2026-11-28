@@ -45,7 +45,7 @@ export function MarketplaceMapSection({
 
   const provinceStats = useMemo(() => {
     return ANGOLA_PROVINCES.map((prov) => {
-      const items = baseRegistrations.filter((r) => r.location.province === prov);
+      const items = baseRegistrations.filter((r) => r.location?.province === prov);
       return {
         province: prov,
         sellers: items.filter((r) => r.role === 'vendedor').length,
@@ -65,10 +65,10 @@ export function MarketplaceMapSection({
         (r) =>
           selectedProvince === 'all' ||
           selectedProvince.includes('Digital') ||
-          r.location.province === selectedProvince
+          r.location?.province === selectedProvince
       )
       .forEach((r) => {
-        if (r.location.municipality) {
+        if (r.location?.municipality) {
           set.add(r.location.municipality);
         }
       });
@@ -83,22 +83,22 @@ export function MarketplaceMapSection({
         (reg) =>
           selectedProvince === 'all' ||
           selectedProvince.includes('Digital') ||
-          reg.location.province === selectedProvince
+          reg.location?.province === selectedProvince
       )
       .filter(
         (reg) =>
           selectedMunicipality === 'all' ||
-          (reg.location.municipality || '').toLowerCase() ===
+          (reg.location?.municipality || '').toLowerCase() ===
             selectedMunicipality.toLowerCase()
       )
       .filter((reg) => {
         if (!q) return true;
         return (
           (reg.vendorName || '').toLowerCase().includes(q) ||
-          reg.name.toLowerCase().includes(q) ||
-          reg.location.province.toLowerCase().includes(q) ||
-          (reg.location.municipality || '').toLowerCase().includes(q) ||
-          reg.location.address.toLowerCase().includes(q)
+          (reg.name || '').toLowerCase().includes(q) ||
+          (reg.location?.province || '').toLowerCase().includes(q) ||
+          (reg.location?.municipality || '').toLowerCase().includes(q) ||
+          (reg.location?.address || '').toLowerCase().includes(q)
         );
       });
   }, [

@@ -419,7 +419,19 @@ export async function fetchMarketplaceBootstrap(): Promise<BootstrapResult> {
 }
 
 export function translateAuthError(message: string): string {
-  const lower = message.toLowerCase();
+  const lower = (message || '').toLowerCase();
+  if (
+    lower.includes('failed to fetch') ||
+    lower.includes('load failed') ||
+    lower.includes('networkerror') ||
+    lower.includes('network request failed') ||
+    lower.includes('fetch')
+  ) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return 'Sem ligação à internet. Verifique a sua rede e tente novamente.';
+    }
+    return 'Não foi possível contactar o servidor de autenticação Supabase. Verifique a sua ligação à internet ou desative bloqueadores de rede/extensões e tente novamente.';
+  }
   if (lower.includes('invalid login credentials')) {
     return 'Email ou palavra-passe incorretos.';
   }
@@ -431,6 +443,9 @@ export function translateAuthError(message: string): string {
   }
   if (lower.includes('password should be at least')) {
     return 'A palavra-passe deve ter pelo menos 6 caracteres.';
+  }
+  if (lower.includes('is invalid') && lower.includes('email')) {
+    return 'Endereço de email inválido. Verifique o formato do email utilizado.';
   }
   if (lower.includes('rate limit') || lower.includes('too many requests')) {
     return 'Muitas tentativas em pouco tempo. Aguarde alguns segundos.';
@@ -451,35 +466,43 @@ export async function signInWithSupabase(
     return { ok: false, error: 'Supabase não configurado neste ambiente.' };
   }
 
-  const normalizedEmail = email.trim().toLowerCase();
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: normalizedEmail,
-    password,
-  });
+  try {
+    const normalizedEmail = email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: normalizedEmail,
+      password,
+    });
 
-  if (error || !data.user) {
+    if (error || !data.user) {
+      return {
+        ok: false,
+        error: translateAuthError(error?.message || 'Falha ao iniciar sessão.'),
+      };
+    }
+
+    const reg = await fetchUserRegistrationByAuth(data.user.id, data.user.email);
+    const isAdmin = normalizedEmail === ADMIN_EMAIL;
+
+    const user: User = reg
+      ? registrationToUser(reg)
+      : {
+          id: data.user.id,
+          name:
+            (data.user.user_metadata?.name as string | undefined) ||
+            normalizedEmail.split('@')[0],
+          email: normalizedEmail,
+          role: isAdmin ? 'admin' : 'aluno',
+          status: isAdmin ? 'approved' : 'pending',
+        };
+
+    return { ok: true, user };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : 'Falha de rede ao iniciar sessão.';
     return {
       ok: false,
-      error: translateAuthError(error?.message || 'Falha ao iniciar sessão.'),
+      error: translateAuthError(rawMsg),
     };
   }
-
-  const reg = await fetchUserRegistrationByAuth(data.user.id, data.user.email);
-  const isAdmin = normalizedEmail === ADMIN_EMAIL;
-
-  const user: User = reg
-    ? registrationToUser(reg)
-    : {
-        id: data.user.id,
-        name:
-          (data.user.user_metadata?.name as string | undefined) ||
-          normalizedEmail.split('@')[0],
-        email: normalizedEmail,
-        role: isAdmin ? 'admin' : 'aluno',
-        status: isAdmin ? 'approved' : 'pending',
-      };
-
-  return { ok: true, user };
 }
 
 export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
@@ -492,59 +515,67 @@ export async function signUpWithSupabase(payload: SignUpPayload): Promise<{
     return { ok: false, error: 'Supabase não configurado neste ambiente.' };
   }
 
-  const normalizedEmail = payload.email.trim().toLowerCase();
-  const provinceCoords =
-    ANGOLA_PROVINCE_COORDS[payload.location.province] || ANGOLA_PROVINCE_COORDS.Luanda;
-  const { data, error } = await supabase.auth.signUp({
-    email: normalizedEmail,
-    password: payload.password,
-    options: {
-      data: {
-        name: payload.name.trim(),
-        phone: payload.phone?.trim() || null,
-        role: payload.role,
-        vendor_name: payload.vendorName?.trim() || null,
-        category_focus: payload.categoryFocus || null,
-        social_url: payload.socialUrl?.trim() || null,
-        lat: payload.location.lat ?? provinceCoords.lat,
-        lng: payload.location.lng ?? provinceCoords.lng,
-        address: payload.location.address,
-        province: payload.location.province,
-        municipality: payload.location.municipality || null,
+  try {
+    const normalizedEmail = payload.email.trim().toLowerCase();
+    const provinceCoords =
+      ANGOLA_PROVINCE_COORDS[payload.location.province] || ANGOLA_PROVINCE_COORDS.Luanda;
+    const { data, error } = await supabase.auth.signUp({
+      email: normalizedEmail,
+      password: payload.password,
+      options: {
+        data: {
+          name: payload.name.trim(),
+          phone: payload.phone?.trim() || null,
+          role: payload.role,
+          vendor_name: payload.vendorName?.trim() || null,
+          category_focus: payload.categoryFocus || null,
+          social_url: payload.socialUrl?.trim() || null,
+          lat: payload.location.lat ?? provinceCoords.lat,
+          lng: payload.location.lng ?? provinceCoords.lng,
+          address: payload.location.address,
+          province: payload.location.province,
+          municipality: payload.location.municipality || null,
+        },
       },
-    },
-  });
+    });
 
-  if (error) {
-    return { ok: false, error: translateAuthError(error.message) };
-  }
+    if (error) {
+      return { ok: false, error: translateAuthError(error.message) };
+    }
 
-  if (!data.session || !data.user) {
+    if (!data.session || !data.user) {
+      return {
+        ok: true,
+        needsEmailConfirmation: true,
+      };
+    }
+
+    const reg = await fetchUserRegistrationByAuth(data.user.id, data.user.email);
+    const user: User = reg
+      ? registrationToUser(reg)
+      : {
+          id: data.user.id,
+          name: payload.name.trim(),
+          email: normalizedEmail,
+          phone: payload.phone?.trim() || undefined,
+          role: normalizedEmail === ADMIN_EMAIL ? 'admin' : payload.role,
+          vendorName: payload.vendorName?.trim() || undefined,
+          status: normalizedEmail === ADMIN_EMAIL ? 'approved' : 'pending',
+          location: payload.location,
+        };
+
     return {
       ok: true,
-      needsEmailConfirmation: true,
+      needsEmailConfirmation: false,
+      user,
+    };
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : 'Falha de rede ao criar conta.';
+    return {
+      ok: false,
+      error: translateAuthError(rawMsg),
     };
   }
-
-  const reg = await fetchUserRegistrationByAuth(data.user.id, data.user.email);
-  const user: User = reg
-    ? registrationToUser(reg)
-    : {
-        id: data.user.id,
-        name: payload.name.trim(),
-        email: normalizedEmail,
-        phone: payload.phone?.trim() || undefined,
-        role: normalizedEmail === ADMIN_EMAIL ? 'admin' : payload.role,
-        vendorName: payload.vendorName?.trim() || undefined,
-        status: normalizedEmail === ADMIN_EMAIL ? 'approved' : 'pending',
-        location: payload.location,
-      };
-
-  return {
-    ok: true,
-    needsEmailConfirmation: false,
-    user,
-  };
 }
 
 export async function signOutFromSupabase(): Promise<void> {

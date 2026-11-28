@@ -3,35 +3,49 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-// Clear any stale Service Worker in development so it cannot force-reload the preview
-if (import.meta.env.DEV && 'serviceWorker' in navigator) {
-  void navigator.serviceWorker
-    .getRegistrations()
-    .then((registrations) => {
-      registrations.forEach((registration) => {
-        void registration.unregister();
-      });
-    })
-    .catch(() => {});
+async function clearStaleServiceWorkersAndCaches(): Promise<void> {
+  try {
+    if ('serviceWorker' in navigator) {
+      const registrations = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(registrations.map((reg) => reg.unregister()));
+    }
+    if ('caches' in window) {
+      const keys = await window.caches.keys();
+      await Promise.all(keys.map((key) => window.caches.delete(key)));
+    }
+  } catch {
+    // ignore cleanup errors in restricted browser environments
+  }
 }
+
+void clearStaleServiceWorkersAndCaches();
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  errorMessage?: string;
 }
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, errorMessage: undefined };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+    return {
+      hasError: true,
+      errorMessage: error?.message || undefined,
+    };
   }
 
   componentDidCatch(error: Error) {
     console.error('Kwanza Market render error:', error);
   }
+
+  private handleReload = async () => {
+    await clearStaleServiceWorkersAndCaches();
+    window.location.reload();
+  };
 
   render() {
     if (this.state.hasError) {
@@ -44,9 +58,14 @@ class AppErrorBoundary extends React.Component<
             <p className="text-sm text-gray-600 mt-2">
               Ocorreu uma instabilidade temporária ao apresentar esta secção.
             </p>
+            {this.state.errorMessage && (
+              <p className="text-[11px] text-gray-400 mt-2 break-words">
+                {this.state.errorMessage}
+              </p>
+            )}
             <button
               type="button"
-              onClick={() => this.setState({ hasError: false })}
+              onClick={() => void this.handleReload()}
               className="mt-5 px-6 py-2.5 rounded-full bg-[#15803D] text-white text-sm font-bold hover:bg-[#166534] transition-colors"
             >
               Recarregar Interface
