@@ -39,6 +39,17 @@ export interface CourseModule {
   lessons: CourseLesson[];
 }
 
+export interface ProductIbanEntry {
+  bank: string;
+  iban: string;
+  holder?: string;
+}
+
+export interface ProductPaymentInfo {
+  ibans: ProductIbanEntry[];
+  expressNumber?: string;
+}
+
 export interface Product {
   id: string;
   title: string;
@@ -58,6 +69,7 @@ export interface Product {
   digitalFile?: DigitalFileAsset;
   courseModules?: CourseModule[];
   videoUrl?: string;
+  paymentInfo?: ProductPaymentInfo;
   sellerRegId?: string;
   vendor: string;
   rating: number;
@@ -114,6 +126,8 @@ export interface MarketplaceOrder {
   deliveryLocation?: GeoLocation | null;
   items: CartItem[];
   status: 'confirmed' | 'delivered' | 'cancelled';
+  digitalAuthorized?: boolean;
+  digitalAuthorizedAt?: string;
   createdAt: string;
 }
 

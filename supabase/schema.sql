@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS public.products (
   digital_file JSONB,
   course_modules JSONB,
   video_url TEXT,
+  payment_info JSONB,
   vendor TEXT NOT NULL,
   rating NUMERIC(3, 2) NOT NULL DEFAULT 0,
   reviews INTEGER NOT NULL DEFAULT 0,
@@ -75,6 +76,8 @@ ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS stock_unit TEXT NOT NULL DEFAULT 'unidade';
 ALTER TABLE public.products
   ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+ALTER TABLE public.products
+  ADD COLUMN IF NOT EXISTS payment_info JSONB;
 ALTER TABLE public.products
   ALTER COLUMN stock TYPE NUMERIC(14, 2);
 
@@ -93,8 +96,15 @@ CREATE TABLE IF NOT EXISTS public.orders (
   delivery_location JSONB,
   items JSONB NOT NULL DEFAULT '[]'::jsonb,
   status TEXT NOT NULL DEFAULT 'confirmed' CHECK (status IN ('confirmed', 'delivered', 'cancelled')),
+  digital_authorized BOOLEAN NOT NULL DEFAULT FALSE,
+  digital_authorized_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS digital_authorized BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS digital_authorized_at TIMESTAMPTZ;
 
 -- 4. Vista Pública para o Diretório Nacional (expõe telefone e WhatsApp para contacto direto)
 DROP VIEW IF EXISTS public.marketplace_map_pins;
@@ -138,6 +148,42 @@ AS $$
         AND r.role = 'admin'
         AND r.status = 'approved'
     );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_seller_in_order(p_items JSONB)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(COALESCE(p_items, '[]'::jsonb)) AS item
+    WHERE EXISTS (
+      SELECT 1
+      FROM public.registrations r
+      WHERE (
+        r.auth_user_id = auth.uid()
+        OR lower(trim(r.email)) = lower(trim(coalesce(auth.jwt() ->> 'email', '')))
+      )
+      AND r.role = 'vendedor'
+      AND r.status = 'approved'
+      AND (
+        lower(trim(coalesce(NULLIF(trim(r.vendor_name), ''), r.name))) = lower(trim(coalesce(item ->> 'vendor', '')))
+        OR EXISTS (
+          SELECT 1
+          FROM public.products p
+          WHERE p.id = (item ->> 'id')
+            AND (
+              p.seller_auth_id = auth.uid()
+              OR p.seller_reg_id = r.id
+              OR lower(trim(p.vendor)) = lower(trim(coalesce(NULLIF(trim(r.vendor_name), ''), r.name)))
+            )
+        )
+      )
+    )
+  );
 $$;
 
 -- 6. Trigger Automático ao Registar Utilizador no Supabase Auth
@@ -309,6 +355,44 @@ $$;
 
 GRANT EXECUTE ON FUNCTION public.place_marketplace_order(TEXT, TEXT, TEXT, JSONB, JSONB) TO anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public.authorize_marketplace_digital_order(
+  p_order_id UUID,
+  p_authorized BOOLEAN
+)
+RETURNS public.orders
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_order public.orders%ROWTYPE;
+BEGIN
+  SELECT * INTO v_order
+  FROM public.orders
+  WHERE id = p_order_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pedido não encontrado.';
+  END IF;
+
+  IF NOT (public.is_kwanza_admin() OR public.is_seller_in_order(v_order.items)) THEN
+    RAISE EXCEPTION 'Sem permissão para autorizar este pedido.';
+  END IF;
+
+  UPDATE public.orders
+  SET status = CASE WHEN p_authorized THEN 'delivered' ELSE 'confirmed' END,
+      digital_authorized = p_authorized,
+      digital_authorized_at = CASE WHEN p_authorized THEN NOW() ELSE NULL END
+  WHERE id = p_order_id
+  RETURNING * INTO v_order;
+
+  RETURN v_order;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.authorize_marketplace_digital_order(UUID, BOOLEAN) TO authenticated;
+
 -- 8. Ativar Row Level Security (RLS)
 ALTER TABLE public.registrations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
@@ -389,10 +473,13 @@ CREATE POLICY "products_owner_or_admin_update"
     OR public.is_kwanza_admin()
     OR EXISTS (
       SELECT 1 FROM public.registrations r
-      WHERE (r.auth_user_id = auth.uid() OR lower(r.email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+      WHERE (r.auth_user_id = auth.uid() OR lower(trim(r.email)) = lower(trim(coalesce(auth.jwt() ->> 'email', ''))))
         AND r.role = 'vendedor'
         AND r.status = 'approved'
-        AND (r.id = seller_reg_id OR lower(coalesce(r.vendor_name, r.name)) = lower(vendor))
+        AND (
+          r.id = seller_reg_id
+          OR lower(trim(coalesce(NULLIF(trim(r.vendor_name), ''), r.name))) = lower(trim(vendor))
+        )
     )
   )
   WITH CHECK (
@@ -400,10 +487,13 @@ CREATE POLICY "products_owner_or_admin_update"
     OR public.is_kwanza_admin()
     OR EXISTS (
       SELECT 1 FROM public.registrations r
-      WHERE (r.auth_user_id = auth.uid() OR lower(r.email) = lower(coalesce(auth.jwt() ->> 'email', '')))
+      WHERE (r.auth_user_id = auth.uid() OR lower(trim(r.email)) = lower(trim(coalesce(auth.jwt() ->> 'email', ''))))
         AND r.role = 'vendedor'
         AND r.status = 'approved'
-        AND (r.id = seller_reg_id OR lower(coalesce(r.vendor_name, r.name)) = lower(vendor))
+        AND (
+          r.id = seller_reg_id
+          OR lower(trim(coalesce(NULLIF(trim(r.vendor_name), ''), r.name))) = lower(trim(vendor))
+        )
     )
   );
 
@@ -420,7 +510,26 @@ CREATE POLICY "orders_select_own_or_admin"
   ON public.orders
   FOR SELECT
   TO authenticated
-  USING (buyer_auth_id = auth.uid() OR public.is_kwanza_admin());
+  USING (
+    buyer_auth_id = auth.uid()
+    OR lower(buyer_email) = lower(coalesce(auth.jwt() ->> 'email', ''))
+    OR public.is_seller_in_order(items)
+    OR public.is_kwanza_admin()
+  );
+
+DROP POLICY IF EXISTS "orders_seller_or_admin_update" ON public.orders;
+CREATE POLICY "orders_seller_or_admin_update"
+  ON public.orders
+  FOR UPDATE
+  TO authenticated
+  USING (
+    public.is_seller_in_order(items)
+    OR public.is_kwanza_admin()
+  )
+  WITH CHECK (
+    public.is_seller_in_order(items)
+    OR public.is_kwanza_admin()
+  );
 
 -- 9. Bucket de Storage para Fotografias e Ficheiros Digitais
 INSERT INTO storage.buckets (id, name, public)

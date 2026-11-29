@@ -10,11 +10,13 @@ import {
   Upload,
   AlertCircle,
   Lock,
-  Download,
+  Clock,
+  Copy,
+  Check,
   MapPin,
 } from 'lucide-react';
-import { CartItem, GeoLocation, PaymentMethod } from '../types';
-import { ANGOLA_PROVINCE_COORDS, formatCurrency, formatFileSize, triggerDigitalDownload } from '../data';
+import { CartItem, GeoLocation, PaymentMethod, ProductIbanEntry } from '../types';
+import { ANGOLA_PROVINCE_COORDS, formatCurrency, formatFileSize } from '../data';
 import { motion, AnimatePresence } from 'motion/react';
 import { LocationPicker } from './LocationPicker';
 
@@ -61,6 +63,7 @@ export function CheckoutModal({
   const [confirmedOrderId, setConfirmedOrderId] = useState<string | null>(null);
   const [deliveredItems, setDeliveredItems] = useState<CartItem[]>([]);
   const [showDeliveryMap, setShowDeliveryMap] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [deliveryLocation, setDeliveryLocation] = useState<GeoLocation>(
     buyerLocation || {
       lat: ANGOLA_PROVINCE_COORDS.Luanda.lat,
@@ -76,6 +79,39 @@ export function CheckoutModal({
   const digitalDeliveries = deliveredItems.filter(
     (item) => item.category === 'produtos_digitais'
   );
+
+  const sellerIbans: Array<ProductIbanEntry & { vendor: string }> = [];
+  const seenIbans = new Set<string>();
+  const sellerExpressList: Array<{ vendor: string; expressNumber: string }> = [];
+  const seenExpress = new Set<string>();
+
+  items.forEach((item) => {
+    if (item.paymentInfo?.ibans) {
+      item.paymentInfo.ibans.forEach((entry) => {
+        const key = `${item.vendor}::${entry.iban || entry.bank}`.toLowerCase();
+        if (!seenIbans.has(key) && (entry.iban || entry.bank)) {
+          seenIbans.add(key);
+          sellerIbans.push({ ...entry, vendor: item.vendor });
+        }
+      });
+    }
+    if (item.paymentInfo?.expressNumber) {
+      const key = `${item.vendor}::${item.paymentInfo.expressNumber}`.toLowerCase();
+      if (!seenExpress.has(key)) {
+        seenExpress.add(key);
+        sellerExpressList.push({
+          vendor: item.vendor,
+          expressNumber: item.paymentInfo.expressNumber,
+        });
+      }
+    }
+  });
+
+  const handleCopyValue = (key: string, value: string) => {
+    navigator.clipboard?.writeText(value).catch(() => {});
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
+  };
 
   const handleCheckout = async () => {
     setCheckoutError(null);
@@ -140,40 +176,40 @@ export function CheckoutModal({
                 </h2>
                 <p className="text-sm text-gray-600 max-w-md mb-6">
                   {digitalDeliveries.length > 0
-                    ? 'Os seus produtos digitais foram desbloqueados automaticamente para transferência imediata.'
+                    ? 'O seu pedido foi registado! Para produtos digitais, o botão «Descarregar Agora» e o acesso ao vídeo ficam disponíveis na sua Área do Comprador assim que o vendedor autorizar a entrega.'
                     : 'A sua encomenda foi registada e o vendedor já recebeu a confirmação para envio.'}
                 </p>
 
                 {digitalDeliveries.length > 0 && (
-                  <div className="w-full text-left bg-[#F4F7F5] border border-gray-200 rounded-2xl p-5 mb-6 space-y-3">
-                    <p className="text-xs font-bold uppercase tracking-widest text-[#15803D]">
-                      Entrega Digital Automática Disponível
+                  <div className="w-full text-left bg-amber-50/80 border border-amber-200 rounded-2xl p-5 mb-6 space-y-3">
+                    <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-amber-800">
+                      <Clock className="h-4 w-4 text-amber-600" />
+                      Aguardando Autorização do Vendedor
+                    </div>
+                    <p className="text-xs text-amber-900/90 leading-relaxed">
+                      Assim que o vendedor confirmar o pagamento no Painel do Vendedor e autorizar o acesso, poderá descarregar o ficheiro e assistir ou ver o vídeo na sua Área do Comprador.
                     </p>
-                    <div className="divide-y divide-gray-200">
+                    <div className="divide-y divide-amber-200/70">
                       {digitalDeliveries.map((item) => (
                         <div
                           key={item.id}
-                          className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          className="py-3 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
                             <p className="font-display text-sm font-bold text-gray-900 truncate">
                               {item.title}
                             </p>
-                            <p className="text-xs text-gray-500">
-                              {item.subcategory}
+                            <p className="text-xs text-gray-600">
+                              {item.subcategory} · Vendedor: {item.vendor}
                               {item.digitalFile?.name
                                 ? ` · ${item.digitalFile.name} (${formatFileSize(item.digitalFile.size)})`
                                 : ''}
                             </p>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => triggerDigitalDownload(item)}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-[#15803D] text-white text-xs font-bold hover:bg-[#166534] transition-colors shrink-0"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Descarregar Agora
-                          </button>
+                          <span className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white border border-amber-300 text-amber-800 text-[11px] font-bold shrink-0">
+                            <Clock className="h-3.5 w-3.5" />
+                            Aguardando Autorização
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -311,26 +347,63 @@ export function CheckoutModal({
 
                   <div className="bg-white border border-gray-200 rounded-xl p-5">
                     {paymentMethod === 'express' && (
-                      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                        <h4 className="font-display font-bold text-gray-900 mb-3">
+                      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-3">
+                        <h4 className="font-display font-bold text-gray-900">
                           Pagamento via Multicaixa Express
                         </h4>
-                        <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
-                          Número de Telefone Associado
-                        </label>
-                        <div className="relative">
-                          <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-sm text-gray-500 font-medium">
-                            +244
-                          </span>
-                          <input
-                            type="tel"
-                            placeholder="9XX XXX XXX"
-                            className="block w-full pl-14 pr-3 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-[#15803D] tabular-nums"
-                          />
+                        {sellerExpressList.length > 0 && (
+                          <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5 space-y-2">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#15803D]">
+                              Express do(s) Vendedor(es)
+                            </p>
+                            {sellerExpressList.map((entry, idx) => {
+                              const copyId = `exp-${idx}`;
+                              return (
+                                <div
+                                  key={copyId}
+                                  className="flex items-center justify-between gap-2 bg-white border border-emerald-100 rounded-lg px-3 py-2 text-xs"
+                                >
+                                  <div>
+                                    <p className="text-gray-500">{entry.vendor}</p>
+                                    <p className="font-bold text-gray-900 tabular-nums text-sm">
+                                      {entry.expressNumber}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyValue(copyId, entry.expressNumber)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#15803D] text-white text-[11px] font-bold hover:bg-[#166534]"
+                                  >
+                                    {copiedKey === copyId ? (
+                                      <Check className="h-3 w-3" />
+                                    ) : (
+                                      <Copy className="h-3 w-3" />
+                                    )}
+                                    {copiedKey === copyId ? 'Copiado' : 'Copiar'}
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <div>
+                          <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
+                            O Seu Número Multicaixa Express
+                          </label>
+                          <div className="relative">
+                            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-sm text-gray-500 font-medium">
+                              +244
+                            </span>
+                            <input
+                              type="tel"
+                              placeholder="9XX XXX XXX"
+                              className="block w-full pl-14 pr-3 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:border-[#15803D] tabular-nums"
+                            />
+                          </div>
                         </div>
-                        <p className="text-xs text-gray-500 mt-3 flex items-start gap-2">
+                        <p className="text-xs text-gray-500 flex items-start gap-2">
                           <AlertCircle className="h-4 w-4 shrink-0 text-[#15803D]" />
-                          Receberá uma notificação no seu aplicativo Multicaixa Express para autorizar a transação.
+                          Envie ou confirme no aplicativo Multicaixa Express para concluir a compra.
                         </p>
                       </motion.div>
                     )}
@@ -368,20 +441,64 @@ export function CheckoutModal({
                         <h4 className="font-display font-bold text-gray-900 mb-3">
                           Transferência Bancária (IBAN)
                         </h4>
-                        <div className="bg-[#F4F7F5] p-4 rounded-xl border border-gray-200 mb-4 space-y-2 text-sm">
-                          <div>
-                            <p className="text-xs text-gray-500">IBAN Kwanza Market</p>
-                            <p className="font-mono font-bold text-gray-900 break-all">
-                              AO06 0000 0000 0000 0000 0000 0
-                            </p>
+                        {sellerIbans.length > 0 ? (
+                          <div className="space-y-2.5 mb-4">
+                            {sellerIbans.map((entry, idx) => {
+                              const copyId = `iban-${idx}`;
+                              return (
+                                <div
+                                  key={copyId}
+                                  className="bg-[#F4F7F5] p-4 rounded-xl border border-emerald-200 space-y-1.5 text-sm"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold uppercase tracking-wider text-[#15803D]">
+                                      {entry.bank || 'Conta Bancária'} · {entry.vendor}
+                                    </span>
+                                    {entry.iban && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCopyValue(copyId, entry.iban)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-gray-300 text-xs font-bold text-gray-800 hover:border-[#15803D]"
+                                      >
+                                        {copiedKey === copyId ? (
+                                          <Check className="h-3 w-3 text-[#15803D]" />
+                                        ) : (
+                                          <Copy className="h-3 w-3" />
+                                        )}
+                                        {copiedKey === copyId ? 'Copiado' : 'Copiar IBAN'}
+                                      </button>
+                                    )}
+                                  </div>
+                                  {entry.iban && (
+                                    <p className="font-mono font-bold text-gray-900 break-all">
+                                      {entry.iban}
+                                    </p>
+                                  )}
+                                  {entry.holder && (
+                                    <p className="text-xs text-gray-600">
+                                      Titular: <span className="font-semibold">{entry.holder}</span>
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
-                          <div>
-                            <p className="text-xs text-gray-500">Instituição Bancária</p>
-                            <p className="font-medium text-gray-900">
-                              Banco Angolano de Investimentos (BAI)
-                            </p>
+                        ) : (
+                          <div className="bg-[#F4F7F5] p-4 rounded-xl border border-gray-200 mb-4 space-y-2 text-sm">
+                            <div>
+                              <p className="text-xs text-gray-500">IBAN Kwanza Market</p>
+                              <p className="font-mono font-bold text-gray-900 break-all">
+                                AO06 0000 0000 0000 0000 0000 0
+                              </p>
+                            </div>
+                            <div>
+                              <p className="text-xs text-gray-500">Instituição Bancária</p>
+                              <p className="font-medium text-gray-900">
+                                Banco Angolano de Investimentos (BAI)
+                              </p>
+                            </div>
                           </div>
-                        </div>
+                        )}
 
                         <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">
                           Comprovativo de Transferência

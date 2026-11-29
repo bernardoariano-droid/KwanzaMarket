@@ -25,13 +25,20 @@ import {
   RefreshCw,
   AlertTriangle,
   Scale,
+  Landmark,
+  Smartphone,
+  ShieldCheck,
+  PlayCircle,
 } from 'lucide-react';
 import {
   CourseModule,
   DigitalFileAsset,
   GeoLocation,
+  MarketplaceOrder,
   Product,
   ProductCategory,
+  ProductIbanEntry,
+  ProductPaymentInfo,
   RegistrationStatus,
 } from '../types';
 import {
@@ -56,19 +63,50 @@ import { getDefaultCoverByCategory } from '../assets/media';
 import { WithdrawalModal } from './WithdrawalModal';
 import { LocationPicker } from './LocationPicker';
 
-import { uploadMarketplaceAsset } from '../services/marketplaceDb';
+import {
+  ProductUpdatePayload,
+  sanitizePaymentInfo,
+  uploadMarketplaceAsset,
+} from '../services/marketplaceDb';
+
+const ANGOLA_BANKS = [
+  'BAI - Banco Angolano de Investimentos',
+  'BFA - Banco de Fomento Angola',
+  'Banco BIC',
+  'Banco Millenium Atlântico',
+  'Banco Sol',
+  'BPC - Banco de Poupança e Crédito',
+  'Banco Económico',
+  'Standard Bank Angola',
+  'Banco Yetu',
+  'Banco Keve',
+  'BCI - Banco de Comércio e Indústria',
+];
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  express: 'Multicaixa Express',
+  referencia: 'Referência Multicaixa',
+  transferencia: 'Transferência Bancária (IBAN)',
+  paypay: 'PayPay Africa',
+  visa: 'Cartão VISA',
+};
 
 interface CreatorDashboardProps {
   vendorName: string;
   vendorPhone?: string;
   vendorWhatsapp?: string;
   products: Product[];
+  orders?: MarketplaceOrder[];
+  onAuthorizeDigitalOrder?: (
+    orderId: string,
+    authorized: boolean
+  ) => Promise<{ ok: boolean; error?: string } | void>;
   onAddProduct: (
     product: Omit<Product, 'id' | 'vendor' | 'rating' | 'reviews'>
   ) => Promise<{ ok: boolean; error?: string } | void>;
   onUpdateProduct?: (
     productId: string,
-    updates: { stock: number; stockUnit?: string; price?: number }
+    updates: ProductUpdatePayload
   ) => Promise<{ ok: boolean; error?: string } | void>;
   registrationStatus?: RegistrationStatus;
   location?: GeoLocation;
@@ -81,6 +119,8 @@ export function CreatorDashboard({
   vendorPhone,
   vendorWhatsapp,
   products,
+  orders = [],
+  onAuthorizeDigitalOrder,
   onAddProduct,
   onUpdateProduct,
   registrationStatus = 'approved',
@@ -89,9 +129,11 @@ export function CreatorDashboard({
   onPreviewStore,
 }: CreatorDashboardProps) {
   const [isAdding, setIsAdding] = useState(false);
+  const [editingFullProductId, setEditingFullProductId] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [justPublishedProductTitle, setJustPublishedProductTitle] = useState<string | null>(null);
+  const [justSavedAction, setJustSavedAction] = useState<'created' | 'updated'>('created');
   const [linkCopied, setLinkCopied] = useState(false);
   const [isEditingLocation, setIsEditingLocation] = useState(false);
   const [storeLocation, setStoreLocation] = useState<GeoLocation>(
@@ -120,6 +162,20 @@ export function CreatorDashboard({
   const [province, setProvince] = useState('Luanda');
   const [municipality, setMunicipality] = useState('');
 
+  // Seller payment accounts per product (1+ IBANs and Multicaixa Express)
+  const [ibans, setIbans] = useState<ProductIbanEntry[]>([
+    { bank: '', iban: '', holder: '' },
+  ]);
+  const [expressNumber, setExpressNumber] = useState('');
+
+  // Order digital authorization state
+  const [authorizingOrderId, setAuthorizingOrderId] = useState<string | null>(null);
+  const [orderAuthFeedback, setOrderAuthFeedback] = useState<{
+    orderId: string;
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+
   // Inline product stock/unit update state
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [editStockValue, setEditStockValue] = useState<string>('0');
@@ -133,9 +189,10 @@ export function CreatorDashboard({
     message: string;
   } | null>(null);
 
-  // Photographs (uploaded files + optional URL)
-  const [uploadedPhotos, setUploadedPhotos] = useState<string[]>([]);
-  const [photoFiles, setPhotoFiles] = useState<File[]>([]);
+  // Photographs (unified preview + optional new File)
+  const [photoEntries, setPhotoEntries] = useState<
+    Array<{ preview: string; file?: File }>
+  >([]);
   const [imageUrlInput, setImageUrlInput] = useState('');
 
   // Digital delivery state
@@ -146,11 +203,31 @@ export function CreatorDashboard({
     { id: '1', title: 'Módulo 1: Introdução', lessons: [] },
   ]);
 
-  const stats = {
-    totalEarnings: 0,
-    pendingBalance: 0,
-    totalSales: 0,
-  };
+  const formSectionRef = React.useRef<HTMLDivElement | null>(null);
+
+  const vendorProductIds = new Set(products.map((p) => p.id));
+  const vendorLower = vendorName.trim().toLowerCase();
+  const isSellerItem = (item: { id: string; vendor?: string }) =>
+    (item.vendor || '').trim().toLowerCase() === vendorLower ||
+    vendorProductIds.has(item.id);
+
+  const stats = orders.reduce(
+    (acc, order) => {
+      if (order.status === 'cancelled') return acc;
+      const sellerItems = order.items.filter(isSellerItem);
+      if (sellerItems.length === 0) return acc;
+      const orderEarnings = sellerItems.reduce(
+        (sum, item) => sum + (Number(item.price) || 0) * (Number(item.quantity) || 1),
+        0
+      );
+      return {
+        totalEarnings: acc.totalEarnings + orderEarnings,
+        pendingBalance: acc.pendingBalance + orderEarnings,
+        totalSales: acc.totalSales + sellerItems.reduce((q, i) => q + (Number(i.quantity) || 1), 0),
+      };
+    },
+    { totalEarnings: 0, pendingBalance: 0, totalSales: 0 }
+  );
 
   const storeShareUrl = buildVendorShareUrl(vendorName);
   const shareSocialMessage = `Veja os meus produtos da loja ${vendorName} no Kwanza Market: ${storeShareUrl}`;
@@ -305,16 +382,115 @@ export function CreatorDashboard({
     }
   };
 
+  const resetProductForm = () => {
+    setEditingFullProductId(null);
+    setTitle('');
+    setDescription('');
+    setPrice('');
+    setCategory('tecnologia');
+    const firstSub = MARKETPLACE_CATEGORIES[0].subcategories[0];
+    setSubcategory(firstSub);
+    setStock('10');
+    setStockUnit(getSuggestedUnitForProduct('tecnologia', firstSub));
+    setCustomStockUnit('');
+    setProvince('Luanda');
+    setMunicipality('');
+    setIbans([{ bank: '', iban: '', holder: '' }]);
+    setExpressNumber('');
+    setPhotoEntries([]);
+    setImageUrlInput('');
+    setDigitalFile(undefined);
+    setDigitalRawFile(null);
+    setExternalDigitalUrl('');
+    setModules([{ id: '1', title: 'Módulo 1: Introdução', lessons: [] }]);
+    setPublishError(null);
+  };
+
+  const openFullProductEditor = (product: Product) => {
+    setEditingFullProductId(product.id);
+    setTitle(product.title);
+    setDescription(product.description);
+    setPrice(String(product.price));
+    setCategory(product.category);
+    setSubcategory(product.subcategory);
+
+    if (product.category === 'produtos_digitais') {
+      setStock('9999');
+      setStockUnit('digital');
+      setCustomStockUnit('');
+      setProvince(product.province || DIGITAL_LOCATION_LABEL);
+    } else {
+      setStock(String(product.stock));
+      const units = getUnitsForCategory(product.category);
+      const currentUnit =
+        product.stockUnit ||
+        getSuggestedUnitForProduct(product.category, product.subcategory);
+      const matched = units.find(
+        (u) => u.id.toLowerCase() === currentUnit.toLowerCase()
+      );
+      if (matched) {
+        setStockUnit(matched.id);
+        setCustomStockUnit('');
+      } else {
+        setStockUnit('__custom__');
+        setCustomStockUnit(currentUnit);
+      }
+      setProvince(product.province || 'Luanda');
+    }
+
+    setMunicipality(product.municipality || '');
+
+    const existingIbans = product.paymentInfo?.ibans || [];
+    setIbans(
+      existingIbans.length > 0
+        ? existingIbans.map((e) => ({
+            bank: e.bank || '',
+            iban: e.iban || '',
+            holder: e.holder || '',
+          }))
+        : [{ bank: '', iban: '', holder: '' }]
+    );
+    setExpressNumber(product.paymentInfo?.expressNumber || '');
+
+    const existingPhotos =
+      product.images && product.images.length > 0
+        ? product.images
+        : product.imageUrl
+        ? [product.imageUrl]
+        : [];
+    setPhotoEntries(existingPhotos.map((url) => ({ preview: url })));
+    setImageUrlInput('');
+
+    setDigitalFile(product.digitalFile);
+    setDigitalRawFile(null);
+    setExternalDigitalUrl(
+      product.digitalFile?.externalUrl || product.videoUrl || ''
+    );
+    setModules(
+      product.courseModules && product.courseModules.length > 0
+        ? product.courseModules
+        : [{ id: '1', title: 'Módulo 1: Introdução', lessons: [] }]
+    );
+
+    setPublishError(null);
+    setIsAdding(true);
+    setTimeout(() => {
+      formSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     Array.from(files).forEach((file) => {
-      setPhotoFiles((prev) => [...prev, file]);
       const reader = new FileReader();
       reader.onload = () => {
         if (typeof reader.result === 'string') {
-          setUploadedPhotos((prev) => [...prev, reader.result as string]);
+          setPhotoEntries((prev) => [
+            ...prev,
+            { preview: reader.result as string, file },
+          ]);
         }
       };
       reader.readAsDataURL(file);
@@ -323,8 +499,30 @@ export function CreatorDashboard({
   };
 
   const handleRemovePhoto = (index: number) => {
-    setUploadedPhotos((prev) => prev.filter((_, idx) => idx !== index));
-    setPhotoFiles((prev) => prev.filter((_, idx) => idx !== index));
+    setPhotoEntries((prev) => prev.filter((_, idx) => idx !== index));
+  };
+
+  const handleAddIbanRow = () => {
+    setIbans((prev) => [...prev, { bank: '', iban: '', holder: '' }]);
+  };
+
+  const handleRemoveIbanRow = (index: number) => {
+    setIbans((prev) => {
+      if (prev.length <= 1) {
+        return [{ bank: '', iban: '', holder: '' }];
+      }
+      return prev.filter((_, idx) => idx !== index);
+    });
+  };
+
+  const handleIbanChange = (
+    index: number,
+    field: keyof ProductIbanEntry,
+    value: string
+  ) => {
+    setIbans((prev) =>
+      prev.map((row, idx) => (idx === index ? { ...row, [field]: value } : row))
+    );
   };
 
   const handleDigitalFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -380,20 +578,48 @@ export function CreatorDashboard({
     );
   };
 
+  const handleToggleOrderAuthorization = async (
+    orderId: string,
+    authorized: boolean
+  ) => {
+    if (!onAuthorizeDigitalOrder) return;
+    setAuthorizingOrderId(orderId);
+    setOrderAuthFeedback(null);
+    try {
+      const res = await onAuthorizeDigitalOrder(orderId, authorized);
+      if (res && !res.ok) {
+        setOrderAuthFeedback({
+          orderId,
+          type: 'error',
+          message: res.error || 'Falha ao atualizar autorização.',
+        });
+      } else {
+        setOrderAuthFeedback({
+          orderId,
+          type: 'success',
+          message: authorized
+            ? 'Autorizado! O comprador já pode usar «Descarregar Agora» e assistir ao vídeo.'
+            : 'Autorização suspensa para este pedido.',
+        });
+      }
+    } finally {
+      setAuthorizingOrderId(null);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setPublishError(null);
     setIsPublishing(true);
 
     try {
-      const uploadedPhotoUrls =
-        photoFiles.length > 0
-          ? await Promise.all(
-              photoFiles.map((file) => uploadMarketplaceAsset(file, 'products'))
-            )
-          : [...uploadedPhotos];
+      const resolvedPhotoUrls = await Promise.all(
+        photoEntries.map((entry) =>
+          entry.file ? uploadMarketplaceAsset(entry.file, 'products') : Promise.resolve(entry.preview)
+        )
+      );
 
-      const combinedPhotos = [...uploadedPhotoUrls];
+      const combinedPhotos = [...resolvedPhotoUrls];
       if (imageUrlInput.trim()) {
         combinedPhotos.push(imageUrlInput.trim());
       }
@@ -437,7 +663,17 @@ export function CreatorDashboard({
         }
       }
 
-      const res = await onAddProduct({
+      const cleanedPaymentInfo: ProductPaymentInfo | undefined = sanitizePaymentInfo({
+        ibans,
+        expressNumber,
+      });
+
+      const resolvedVideoUrl =
+        isDigital && modules[0]?.lessons[0]?.videoUrl
+          ? modules[0].lessons[0].videoUrl
+          : externalDigitalUrl.trim() || undefined;
+
+      const productPayload = {
         title: title.trim(),
         description: description.trim(),
         price: Number(price),
@@ -454,11 +690,28 @@ export function CreatorDashboard({
           isDigital && (subcategory === 'Cursos' || subcategory === 'Vídeos')
             ? modules
             : undefined,
-        videoUrl:
-          isDigital && modules[0]?.lessons[0]?.videoUrl
-            ? modules[0].lessons[0].videoUrl
-            : externalDigitalUrl.trim() || undefined,
-      });
+        videoUrl: resolvedVideoUrl,
+        paymentInfo: cleanedPaymentInfo,
+      };
+
+      const savedTitle = title.trim();
+
+      if (editingFullProductId && onUpdateProduct) {
+        const res = await onUpdateProduct(editingFullProductId, productPayload);
+        if (res && !res.ok) {
+          setPublishError(
+            res.error || 'Não foi possível guardar as alterações no Supabase.'
+          );
+          return;
+        }
+        resetProductForm();
+        setIsAdding(false);
+        setJustSavedAction('updated');
+        setJustPublishedProductTitle(savedTitle);
+        return;
+      }
+
+      const res = await onAddProduct(productPayload);
 
       if (res && !res.ok) {
         setPublishError(
@@ -467,29 +720,10 @@ export function CreatorDashboard({
         return;
       }
 
-      const publishedTitle = title.trim();
-
-      // Reset form
-      setTitle('');
-      setDescription('');
-      setPrice('');
-      setCategory('tecnologia');
-      const firstSub = MARKETPLACE_CATEGORIES[0].subcategories[0];
-      setSubcategory(firstSub);
-      setStock('10');
-      setStockUnit(getSuggestedUnitForProduct('tecnologia', firstSub));
-      setCustomStockUnit('');
-      setProvince('Luanda');
-      setMunicipality('');
-      setUploadedPhotos([]);
-      setPhotoFiles([]);
-      setImageUrlInput('');
-      setDigitalFile(undefined);
-      setDigitalRawFile(null);
-      setExternalDigitalUrl('');
-      setModules([{ id: '1', title: 'Módulo 1: Introdução', lessons: [] }]);
+      resetProductForm();
       setIsAdding(false);
-      setJustPublishedProductTitle(publishedTitle);
+      setJustSavedAction('created');
+      setJustPublishedProductTitle(savedTitle);
     } finally {
       setIsPublishing(false);
     }
@@ -547,11 +781,23 @@ export function CreatorDashboard({
           <button
             type="button"
             disabled={registrationStatus !== 'approved'}
-            onClick={() => setIsAdding(!isAdding)}
+            onClick={() => {
+              if (isAdding) {
+                resetProductForm();
+                setIsAdding(false);
+              } else {
+                resetProductForm();
+                setIsAdding(true);
+              }
+            }}
             className="inline-flex items-center justify-center gap-2 bg-[#141413] text-white px-5 py-3 rounded-lg text-sm font-semibold hover:bg-[#15803D] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {isAdding ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {isAdding ? 'Cancelar Registo' : 'Novo Produto'}
+            {isAdding
+              ? editingFullProductId
+                ? 'Cancelar Edição'
+                : 'Cancelar Registo'
+              : 'Novo Produto'}
           </button>
         </div>
       </div>
@@ -562,10 +808,12 @@ export function CreatorDashboard({
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[#15803D]">
                 <CheckCircle2 className="h-4 w-4" />
-                Produto Publicado com Sucesso!
+                {justSavedAction === 'updated'
+                  ? 'Alterações Guardadas com Sucesso!'
+                  : 'Produto Publicado com Sucesso!'}
               </div>
               <h3 className="font-display text-xl font-bold text-gray-900">
-                «{justPublishedProductTitle}» já está disponível para venda
+                «{justPublishedProductTitle}» está {justSavedAction === 'updated' ? 'atualizado na loja' : 'disponível para venda'}
               </h3>
               <p className="text-xs sm:text-sm text-gray-600">
                 Copie e publique o link oficial da sua loja nas suas redes sociais (WhatsApp, Facebook, Instagram, TikTok) para os clientes comprarem diretamente consigo:
@@ -764,19 +1012,22 @@ export function CreatorDashboard({
         </div>
       </div>
 
-      <AnimatePresence>
-        {isAdding && (
-          <motion.div
-            initial={{ opacity: 0, y: -12, height: 0 }}
-            animate={{ opacity: 1, y: 0, height: 'auto' }}
-            exit={{ opacity: 0, y: -12, height: 0 }}
-            className="overflow-hidden mb-10"
-          >
-            <div className="bg-white p-6 md:p-8 rounded-xl border border-[#E5E5E3]">
-              <h3 className="font-display text-xl font-bold text-[#141413] mb-6 border-b border-[#E5E5E3] pb-4">
-                Cadastrar Novo Produto no Marketplace
-              </h3>
-              <form onSubmit={handleSubmit} className="space-y-8">
+      <div ref={formSectionRef}>
+        <AnimatePresence>
+          {isAdding && (
+            <motion.div
+              initial={{ opacity: 0, y: -12, height: 0 }}
+              animate={{ opacity: 1, y: 0, height: 'auto' }}
+              exit={{ opacity: 0, y: -12, height: 0 }}
+              className="overflow-hidden mb-10"
+            >
+              <div className="bg-white p-6 md:p-8 rounded-xl border border-[#E5E5E3]">
+                <h3 className="font-display text-xl font-bold text-[#141413] mb-6 border-b border-[#E5E5E3] pb-4">
+                  {editingFullProductId
+                    ? 'Editar Produto da Loja'
+                    : 'Cadastrar Novo Produto no Marketplace'}
+                </h3>
+                <form onSubmit={handleSubmit} className="space-y-8">
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
                   {/* Left: Core Product Fields */}
                   <div className="lg:col-span-7 space-y-5">
@@ -989,7 +1240,7 @@ export function CreatorDashboard({
                   <div className="lg:col-span-5 space-y-4">
                     <div>
                       <label className="block text-xs font-semibold uppercase tracking-wider text-[#525252] mb-1.5">
-                        Fotografias do Produto ({uploadedPhotos.length})
+                        Fotografias do Produto ({photoEntries.length})
                       </label>
 
                       <label className="block border border-dashed border-[#D4D4D0] bg-[#FAFAF8] hover:border-[#141413] rounded-lg p-6 text-center cursor-pointer transition-colors">
@@ -1009,15 +1260,15 @@ export function CreatorDashboard({
                         </p>
                       </label>
 
-                      {uploadedPhotos.length > 0 && (
+                      {photoEntries.length > 0 && (
                         <div className="grid grid-cols-3 gap-2.5 mt-3">
-                          {uploadedPhotos.map((src, idx) => (
+                          {photoEntries.map((entry, idx) => (
                             <div
                               key={idx}
                               className="relative aspect-[4/3] rounded-lg overflow-hidden border border-[#E5E5E3] bg-[#F2F0EC] group"
                             >
                               <img
-                                src={src}
+                                src={entry.preview}
                                 alt={`Fotografia ${idx + 1}`}
                                 className="w-full h-full object-cover"
                               />
@@ -1045,7 +1296,7 @@ export function CreatorDashboard({
                         />
                       </div>
 
-                      {uploadedPhotos.length === 0 && !imageUrlInput && (
+                      {photoEntries.length === 0 && !imageUrlInput && (
                         <div className="mt-3 aspect-[16/9] rounded-lg overflow-hidden border border-[#E5E5E3] bg-[#F2F0EC]">
                           <img
                             src={getDefaultCoverByCategory(category)}
@@ -1058,15 +1309,116 @@ export function CreatorDashboard({
                   </div>
                 </div>
 
+                {/* Seller Payment Accounts (1+ IBANs and Multicaixa Express) */}
+                <div className="border-t border-[#E5E5E3] pt-6 space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <h4 className="font-display text-base font-bold text-[#141413] inline-flex items-center gap-2">
+                        <Landmark className="h-4 w-4 text-[#15803D]" />
+                        Dados de Recebimento do Vendedor (IBAN e Multicaixa Express)
+                      </h4>
+                      <p className="text-xs text-[#525252] mt-0.5">
+                        Adicione um ou mais IBANs bancários e o seu número Multicaixa Express para os compradores efectuarem o pagamento diretamente.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAddIbanRow}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#15803D] text-[#15803D] text-xs font-bold hover:bg-emerald-50 transition-colors self-start sm:self-auto"
+                    >
+                      <PlusCircle className="h-3.5 w-3.5" />
+                      Adicionar outro IBAN
+                    </button>
+                  </div>
+
+                  <datalist id="angola-banks-list">
+                    {ANGOLA_BANKS.map((b) => (
+                      <option key={b} value={b} />
+                    ))}
+                  </datalist>
+
+                  <div className="space-y-3">
+                    {ibans.map((entry, idx) => (
+                      <div
+                        key={idx}
+                        className="grid grid-cols-1 md:grid-cols-12 gap-3 bg-[#FAFAF8] p-4 rounded-xl border border-[#E5E5E3] items-end"
+                      >
+                        <div className="md:col-span-3">
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                            Banco {ibans.length > 1 ? `#${idx + 1}` : ''}
+                          </label>
+                          <input
+                            type="text"
+                            list="angola-banks-list"
+                            value={entry.bank}
+                            onChange={(e) => handleIbanChange(idx, 'bank', e.target.value)}
+                            placeholder="Ex: BAI, BFA, BIC..."
+                            className="w-full px-3 py-2 text-sm border border-[#D4D4D0] rounded-lg bg-white focus:outline-none focus:border-[#15803D]"
+                          />
+                        </div>
+                        <div className="md:col-span-5">
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                            Número IBAN
+                          </label>
+                          <input
+                            type="text"
+                            value={entry.iban}
+                            onChange={(e) => handleIbanChange(idx, 'iban', e.target.value)}
+                            placeholder="AO06 0000 0000 0000 0000 0000 0"
+                            className="w-full px-3 py-2 text-sm font-mono border border-[#D4D4D0] rounded-lg bg-white focus:outline-none focus:border-[#15803D]"
+                          />
+                        </div>
+                        <div className="md:col-span-3">
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+                            Titular (Opcional)
+                          </label>
+                          <input
+                            type="text"
+                            value={entry.holder || ''}
+                            onChange={(e) => handleIbanChange(idx, 'holder', e.target.value)}
+                            placeholder="Nome do titular da conta"
+                            className="w-full px-3 py-2 text-sm border border-[#D4D4D0] rounded-lg bg-white focus:outline-none focus:border-[#15803D]"
+                          />
+                        </div>
+                        <div className="md:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveIbanRow(idx)}
+                            className="p-2 rounded-lg border border-gray-200 bg-white text-gray-500 hover:text-red-600 hover:border-red-200 transition-colors"
+                            title={ibans.length > 1 ? 'Remover este IBAN' : 'Limpar IBAN'}
+                            aria-label="Remover IBAN"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="bg-[#FAFAF8] p-4 rounded-xl border border-[#E5E5E3] max-w-md">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1.5 inline-flex items-center gap-1.5">
+                      <Smartphone className="h-3.5 w-3.5 text-[#15803D]" />
+                      Número Multicaixa Express (MCX Express)
+                    </label>
+                    <input
+                      type="tel"
+                      value={expressNumber}
+                      onChange={(e) => setExpressNumber(e.target.value)}
+                      placeholder="+244 9XX XXX XXX"
+                      className="w-full px-3.5 py-2 text-sm border border-[#D4D4D0] rounded-lg bg-white focus:outline-none focus:border-[#15803D] tabular-nums"
+                    />
+                  </div>
+                </div>
+
                 {/* Digital Product Upload & Delivery Configuration */}
                 {isDigital && (
                   <div className="border-t border-[#E5E5E3] pt-6 space-y-6">
                     <div>
                       <h4 className="font-display text-base font-bold text-[#141413] mb-1">
-                        Ficheiro Digital & Entrega Automática ({subcategory})
+                        Ficheiro Digital & Vídeo ({subcategory})
                       </h4>
                       <p className="text-xs text-[#525252] mb-4">
-                        O ficheiro carregado aqui é disponibilizado automaticamente ao comprador assim que o pagamento for confirmado.
+                        O botão «Descarregar Agora» e o acesso ao vídeo só ficam disponíveis para o comprador depois de você autorizar o pedido na secção Pedidos Recebidos.
                       </p>
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1210,7 +1562,10 @@ export function CreatorDashboard({
                   <button
                     type="button"
                     disabled={isPublishing}
-                    onClick={() => setIsAdding(false)}
+                    onClick={() => {
+                      resetProductForm();
+                      setIsAdding(false);
+                    }}
                     className="px-5 py-2.5 border border-[#D4D4D0] text-[#141413] text-sm font-semibold rounded-lg hover:bg-[#F5F5F3] disabled:opacity-60 transition-colors"
                   >
                     Cancelar
@@ -1220,7 +1575,11 @@ export function CreatorDashboard({
                     disabled={isPublishing}
                     className="px-6 py-2.5 bg-[#141413] text-white text-sm font-semibold rounded-lg hover:bg-[#15803D] disabled:opacity-70 transition-colors"
                   >
-                    {isPublishing ? 'A guardar no Supabase...' : 'Publicar Produto'}
+                    {isPublishing
+                      ? 'A guardar no Supabase...'
+                      : editingFullProductId
+                      ? 'Guardar Alterações'
+                      : 'Publicar Produto'}
                   </button>
                 </div>
               </form>
@@ -1228,6 +1587,169 @@ export function CreatorDashboard({
           </motion.div>
         )}
       </AnimatePresence>
+      </div>
+
+      {/* Orders & Seller Authorization for Digital Products */}
+      <section className="mb-10">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 className="font-display text-lg font-bold text-[#141413] inline-flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-[#15803D]" />
+              Pedidos Recebidos & Autorização de Produtos Digitais ({orders.length})
+            </h3>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Quando um cliente comprar um produto digital (curso, vídeo, e-book, software), autorize aqui para liberar o botão «Descarregar Agora» e o acesso ao vídeo.
+            </p>
+          </div>
+        </div>
+
+        {orders.length === 0 ? (
+          <div className="bg-white rounded-xl border border-dashed border-[#D4D4D0] p-6 text-center text-xs text-gray-500">
+            Ainda não há pedidos registados para os seus produtos. Assim que um comprador concluir uma compra, o pedido aparecerá aqui para acompanhamento e autorização digital.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {orders.map((order) => {
+              const sellerItems = order.items.filter(isSellerItem);
+              const hasDigitalItem = sellerItems.some(
+                (i) => i.category === 'produtos_digitais'
+              );
+              const isAuthorized = Boolean(
+                order.digitalAuthorized || order.status === 'delivered'
+              );
+              const sellerSubtotal = sellerItems.reduce(
+                (sum, i) => sum + (Number(i.price) || 0) * (Number(i.quantity) || 1),
+                0
+              );
+              const isBusy = authorizingOrderId === order.id;
+              const authFeedback =
+                orderAuthFeedback?.orderId === order.id ? orderAuthFeedback : null;
+
+              return (
+                <div
+                  key={order.id}
+                  className="bg-white rounded-xl border border-[#E5E5E3] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-gray-900 bg-gray-100 px-2.5 py-0.5 rounded-md tabular-nums">
+                        #{order.orderCode}
+                      </span>
+                      <span className="text-xs text-gray-500">
+                        {new Date(order.createdAt).toLocaleDateString('pt-AO', {
+                          day: '2-digit',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </span>
+                      <span className="text-xs font-semibold text-gray-700">
+                        · {PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod}
+                      </span>
+                      {hasDigitalItem && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                            isAuthorized
+                              ? 'bg-emerald-50 text-[#15803D] border border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          {isAuthorized ? (
+                            <>
+                              <CheckCircle2 className="h-3 w-3" />
+                              Autorizado (Download & Vídeo Ativos)
+                            </>
+                          ) : (
+                            <>
+                              <Clock className="h-3 w-3" />
+                              Aguardando Sua Autorização
+                            </>
+                          )}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-sm font-bold text-gray-900">
+                      Comprador: {order.buyerName}{' '}
+                      <span className="font-normal text-xs text-gray-500">
+                        ({order.buyerEmail})
+                      </span>
+                    </p>
+
+                    <div className="flex flex-wrap gap-2 text-xs text-gray-700">
+                      {sellerItems.map((item) => (
+                        <span
+                          key={item.id}
+                          className="inline-flex items-center gap-1.5 bg-[#FAFAF8] border border-gray-200 rounded-lg px-2.5 py-1"
+                        >
+                          {item.category === 'produtos_digitais' && (
+                            <PlayCircle className="h-3.5 w-3.5 text-[#15803D]" />
+                          )}
+                          <span className="font-semibold">{item.title}</span>
+                          <span className="text-gray-500 tabular-nums">
+                            ×{item.quantity}
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+
+                    {authFeedback && (
+                      <p
+                        className={`text-xs font-semibold ${
+                          authFeedback.type === 'error'
+                            ? 'text-red-600'
+                            : 'text-[#15803D]'
+                        }`}
+                      >
+                        {authFeedback.message}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 shrink-0">
+                    <div className="text-left lg:text-right mr-2">
+                      <p className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">
+                        Total do Pedido
+                      </p>
+                      <p className="text-base font-extrabold text-[#15803D] tabular-nums">
+                        {formatCurrency(sellerSubtotal)}
+                      </p>
+                    </div>
+
+                    {hasDigitalItem && onAuthorizeDigitalOrder && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() =>
+                          handleToggleOrderAuthorization(order.id, !isAuthorized)
+                        }
+                        className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-bold transition-colors disabled:opacity-60 ${
+                          isAuthorized
+                            ? 'bg-white border border-gray-300 text-gray-800 hover:border-red-400 hover:text-red-700'
+                            : 'bg-[#15803D] text-white hover:bg-[#166534]'
+                        }`}
+                      >
+                        {isAuthorized ? (
+                          <>
+                            <XCircle className="h-3.5 w-3.5" />
+                            {isBusy ? 'A atualizar...' : 'Revogar Acesso'}
+                          </>
+                        ) : (
+                          <>
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            {isBusy
+                              ? 'A autorizar...'
+                              : 'Autorizar «Descarregar Agora» e Vídeo'}
+                          </>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
@@ -1361,6 +1883,23 @@ export function CreatorDashboard({
                       </span>
                     </div>
 
+                    {(product.paymentInfo?.ibans?.length || product.paymentInfo?.expressNumber) && (
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                        {product.paymentInfo?.ibans && product.paymentInfo.ibans.length > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-[#15803D] border border-emerald-200 font-semibold">
+                            <Landmark className="h-3 w-3" />
+                            {product.paymentInfo.ibans.length} IBAN(s)
+                          </span>
+                        )}
+                        {product.paymentInfo?.expressNumber && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200 font-semibold">
+                            <Smartphone className="h-3 w-3" />
+                            Express: {product.paymentInfo.expressNumber}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {!isProdDigital && onUpdateProduct && (
                       <div className="mt-3 pt-3 border-t border-gray-100 space-y-2.5">
                         {isEditingThis ? (
@@ -1485,8 +2024,8 @@ export function CreatorDashboard({
                               onClick={() => openInlineStockEditor(product)}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#15803D]/10 text-[#15803D] text-xs font-bold hover:bg-[#15803D] hover:text-white transition-colors"
                             >
-                              <Pencil className="h-3 w-3" />
-                              Atualizar
+                              <RefreshCw className="h-3 w-3" />
+                              Stock
                             </button>
                           </div>
                         )}
@@ -1500,6 +2039,19 @@ export function CreatorDashboard({
                             {feedback.message}
                           </p>
                         )}
+                      </div>
+                    )}
+
+                    {onUpdateProduct && (
+                      <div className="mt-3 pt-2.5 border-t border-gray-100">
+                        <button
+                          type="button"
+                          onClick={() => openFullProductEditor(product)}
+                          className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Editar Produto Completo
+                        </button>
                       </div>
                     )}
                   </div>

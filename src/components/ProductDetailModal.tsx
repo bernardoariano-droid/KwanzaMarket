@@ -165,7 +165,7 @@ export function ProductDetailModal({
                   <div className="flex items-start gap-2.5">
                     <FileDown className="h-4 w-4 text-[#15803D] shrink-0 mt-0.5" />
                     <span>
-                      Entrega digital automática imediata após confirmação do pagamento
+                      Download e acesso ao vídeo liberados na sua Área do Comprador após autorização do vendedor
                       {product.digitalFile
                         ? ` (${product.digitalFile.name} · ${formatFileSize(product.digitalFile.size)})`
                         : ''}
@@ -185,7 +185,19 @@ export function ProductDetailModal({
 
                 <div className="flex items-start gap-2.5">
                   <ShieldCheck className="h-4 w-4 text-[#15803D] shrink-0 mt-0.5" />
-                  <span>Pagamento protegido em Kwanzas (MCX Express, Referência, IBAN, PayPay)</span>
+                  <span>
+                    Pagamento em Kwanzas
+                    {product.paymentInfo?.ibans?.length || product.paymentInfo?.expressNumber
+                      ? ` (${[
+                          product.paymentInfo?.ibans?.length
+                            ? `${product.paymentInfo.ibans.length} IBAN do vendedor`
+                            : '',
+                          product.paymentInfo?.expressNumber ? 'MCX Express do vendedor' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')})`
+                      : ' (MCX Express, Referência, IBAN, PayPay)'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -272,7 +284,7 @@ export function ProductDetailModal({
                   }`}
                 />
                 {isDigital
-                  ? 'Disponível para entrega automática após pagamento'
+                  ? 'Disponível para download/vídeo após autorização do vendedor'
                   : isOutOfStock
                   ? 'Temporariamente esgotado'
                   : `${formatStockWithUnit(product.stock, resolvedUnit, product.category)} em stock`}

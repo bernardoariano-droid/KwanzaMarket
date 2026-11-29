@@ -16,6 +16,8 @@ import {
   PaymentMethod,
   Product,
   ProductCategory,
+  ProductIbanEntry,
+  ProductPaymentInfo,
   RegistrationStatus,
   User,
   UserRegistration,
@@ -67,6 +69,7 @@ interface DbProductRow {
   digital_file?: unknown;
   course_modules?: unknown;
   video_url?: string | null;
+  payment_info?: unknown;
   vendor: string;
   rating?: number | string | null;
   reviews?: number | null;
@@ -106,6 +109,8 @@ interface DbOrderRow {
   delivery_location?: GeoLocation | null;
   items?: unknown;
   status: 'confirmed' | 'delivered' | 'cancelled';
+  digital_authorized?: boolean | null;
+  digital_authorized_at?: string | null;
   created_at: string;
 }
 
@@ -158,6 +163,67 @@ function saveCachedProductUnit(productId: string, stockUnit?: string) {
   }
 }
 
+const PRODUCT_PAYMENT_CACHE_KEY = 'kwanza_product_payment_v1';
+
+function readCachedProductPayments(): Record<string, ProductPaymentInfo> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(PRODUCT_PAYMENT_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, ProductPaymentInfo>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveCachedProductPayment(
+  productId: string,
+  paymentInfo?: ProductPaymentInfo
+) {
+  if (typeof window === 'undefined' || !productId) return;
+  try {
+    const current = readCachedProductPayments();
+    if (paymentInfo && (paymentInfo.ibans.length > 0 || paymentInfo.expressNumber)) {
+      current[productId] = paymentInfo;
+    } else {
+      delete current[productId];
+    }
+    window.localStorage.setItem(PRODUCT_PAYMENT_CACHE_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function sanitizePaymentInfo(
+  raw: unknown
+): ProductPaymentInfo | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const obj = raw as { ibans?: unknown; expressNumber?: unknown };
+  const ibans: ProductIbanEntry[] = Array.isArray(obj.ibans)
+    ? obj.ibans
+        .filter((entry): entry is Record<string, unknown> => Boolean(entry && typeof entry === 'object'))
+        .map((entry) => ({
+          bank: typeof entry.bank === 'string' ? entry.bank.trim() : '',
+          iban: typeof entry.iban === 'string' ? entry.iban.trim() : '',
+          holder:
+            typeof entry.holder === 'string' && entry.holder.trim()
+              ? entry.holder.trim()
+              : undefined,
+        }))
+        .filter((entry) => entry.iban.length > 0 || entry.bank.length > 0)
+    : [];
+  const expressNumber =
+    typeof obj.expressNumber === 'string' && obj.expressNumber.trim()
+      ? obj.expressNumber.trim()
+      : undefined;
+
+  if (ibans.length === 0 && !expressNumber) return undefined;
+  return { ibans, expressNumber };
+}
+
 function isMissingColumnError(err: unknown, columnName?: string): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as { code?: string; message?: string; details?: string; hint?: string };
@@ -181,12 +247,18 @@ export function dbProductToProduct(row: DbProductRow): Product {
         .map((url) => resolveProductImage(url, category))
     : [];
   const cachedUnits = readCachedProductUnits();
+  const cachedPayments = readCachedProductPayments();
   const seedMatch = mockProducts.find((item) => item.id === row.id);
   const resolvedUnit =
     (row.stock_unit && row.stock_unit.trim()) ||
     cachedUnits[row.id] ||
     seedMatch?.stockUnit ||
     getSuggestedUnitForProduct(category, row.subcategory);
+
+  const parsedPaymentInfo =
+    sanitizePaymentInfo(row.payment_info) ||
+    cachedPayments[row.id] ||
+    seedMatch?.paymentInfo;
 
   return {
     id: row.id,
@@ -215,6 +287,7 @@ export function dbProductToProduct(row: DbProductRow): Product {
       ? (row.course_modules as CourseModule[])
       : undefined,
     videoUrl: row.video_url || undefined,
+    paymentInfo: parsedPaymentInfo,
     sellerRegId: row.seller_reg_id || undefined,
     vendor: row.vendor || 'Vendedor Kwanza',
     rating: Number(row.rating) || 0,
@@ -277,9 +350,13 @@ function dbOrderToOrder(row: DbOrderRow, catalog: Product[]): MarketplaceOrder {
       ...item,
       imageUrl: resolveProductImage(item.imageUrl || fresh.imageUrl, fresh.category),
       digitalFile: item.digitalFile || fresh.digitalFile,
+      courseModules: item.courseModules || fresh.courseModules,
       videoUrl: item.videoUrl || fresh.videoUrl,
+      paymentInfo: item.paymentInfo || fresh.paymentInfo,
     };
   });
+
+  const digitalAuthorized = Boolean(row.digital_authorized || row.status === 'delivered');
 
   return {
     id: row.id,
@@ -291,6 +368,8 @@ function dbOrderToOrder(row: DbOrderRow, catalog: Product[]): MarketplaceOrder {
     deliveryLocation: row.delivery_location || null,
     items: hydratedItems,
     status: row.status,
+    digitalAuthorized,
+    digitalAuthorizedAt: row.digital_authorized_at || undefined,
     createdAt: row.created_at,
   };
 }
@@ -868,7 +947,9 @@ export async function createProductInDb(
       ? 'digital'
       : (product.stockUnit || getSuggestedUnitForProduct(product.category, product.subcategory)).trim();
 
-  const basePayload = {
+  const cleanPaymentInfo = sanitizePaymentInfo(product.paymentInfo);
+
+  const basePayload: Record<string, unknown> = {
     seller_reg_id: sellerRegId,
     seller_auth_id: authUserId,
     title: product.title,
@@ -891,28 +972,55 @@ export async function createProductInDb(
     reviews: 0,
   };
 
+  const fullInsertPayload: Record<string, unknown> = {
+    ...basePayload,
+    stock_unit: resolvedUnit,
+    payment_info: cleanPaymentInfo ?? null,
+  };
+
   let { data, error } = await supabase
     .from('products')
-    .insert({
-      ...basePayload,
-      stock_unit: resolvedUnit,
-    })
+    .insert(fullInsertPayload)
     .select('*')
     .single();
 
-  if (error && (isMissingColumnError(error, 'stock_unit') || error.code === '22P02')) {
+  if (
+    error &&
+    (isMissingColumnError(error, 'stock_unit') ||
+      isMissingColumnError(error, 'payment_info') ||
+      error.code === '22P02')
+  ) {
     const fallbackPayload: Record<string, unknown> = { ...basePayload };
     if (!isMissingColumnError(error, 'stock_unit')) {
       fallbackPayload.stock_unit = resolvedUnit;
     }
+    if (!isMissingColumnError(error, 'payment_info')) {
+      fallbackPayload.payment_info = cleanPaymentInfo ?? null;
+    }
     if (error.code === '22P02') {
       fallbackPayload.stock = Math.max(0, Math.round(Number(product.stock) || 0));
     }
-    const retry = await supabase
+    let retry = await supabase
       .from('products')
       .insert(fallbackPayload)
       .select('*')
       .single();
+
+    if (
+      retry.error &&
+      (isMissingColumnError(retry.error, 'stock_unit') ||
+        isMissingColumnError(retry.error, 'payment_info') ||
+        retry.error.code === '22P02')
+    ) {
+      retry = await supabase
+        .from('products')
+        .insert({
+          ...basePayload,
+          stock: Math.max(0, Math.round(Number(product.stock) || 0)),
+        })
+        .select('*')
+        .single();
+    }
     data = retry.data;
     error = retry.error;
   }
@@ -928,6 +1036,10 @@ export async function createProductInDb(
   const createdProduct = dbProductToProduct(data as DbProductRow);
   createdProduct.stockUnit = resolvedUnit;
   saveCachedProductUnit(createdProduct.id, resolvedUnit);
+  if (cleanPaymentInfo) {
+    createdProduct.paymentInfo = cleanPaymentInfo;
+    saveCachedProductPayment(createdProduct.id, cleanPaymentInfo);
+  }
 
   return {
     ok: true,
@@ -935,31 +1047,81 @@ export async function createProductInDb(
   };
 }
 
+export type ProductUpdatePayload = Partial<
+  Omit<Product, 'id' | 'vendor' | 'rating' | 'reviews'>
+> & {
+  stock?: number;
+};
+
 export async function updateProductInDb(
   productId: string,
-  updates: {
-    stock: number;
-    stockUnit?: string;
-    price?: number;
-  }
+  updates: ProductUpdatePayload
 ): Promise<{ ok: boolean; product?: Product; error?: string }> {
   if (!supabase) {
     return { ok: false, error: 'Supabase não configurado.' };
   }
 
-  const cleanStock = Math.max(0, Number(updates.stock) || 0);
-  const cleanUnit = updates.stockUnit?.trim() || undefined;
   const nowIso = new Date().toISOString();
+  const basePatch: Record<string, unknown> = {};
+
+  if (typeof updates.title === 'string') {
+    basePatch.title = updates.title.trim();
+  }
+  if (typeof updates.description === 'string') {
+    basePatch.description = updates.description.trim();
+  }
+  if (typeof updates.price === 'number' && !Number.isNaN(updates.price) && updates.price >= 0) {
+    basePatch.price = updates.price;
+  }
+  if ('originalPrice' in updates) {
+    basePatch.original_price = updates.originalPrice ?? null;
+  }
+  if (updates.category) {
+    basePatch.category = updates.category;
+  }
+  if (typeof updates.subcategory === 'string') {
+    basePatch.subcategory = updates.subcategory;
+  }
+  if (typeof updates.imageUrl === 'string' && updates.imageUrl.trim()) {
+    basePatch.image_url = updates.imageUrl.trim();
+  }
+  if (Array.isArray(updates.images)) {
+    basePatch.images = updates.images;
+  }
+  if (typeof updates.stock === 'number' && !Number.isNaN(updates.stock)) {
+    basePatch.stock = Math.max(0, updates.stock);
+  }
+  if (typeof updates.province === 'string' && updates.province.trim()) {
+    basePatch.province = updates.province.trim();
+  }
+  if ('municipality' in updates) {
+    basePatch.municipality = updates.municipality?.trim() || null;
+  }
+  if ('digitalFile' in updates) {
+    basePatch.digital_file = updates.digitalFile || null;
+  }
+  if ('courseModules' in updates) {
+    basePatch.course_modules = updates.courseModules || null;
+  }
+  if ('videoUrl' in updates) {
+    basePatch.video_url = updates.videoUrl?.trim() || null;
+  }
+
+  const cleanUnit = updates.stockUnit?.trim() || undefined;
+  const hasPaymentField = 'paymentInfo' in updates;
+  const cleanPaymentInfo = hasPaymentField
+    ? sanitizePaymentInfo(updates.paymentInfo)
+    : undefined;
 
   const fullPatch: Record<string, unknown> = {
-    stock: cleanStock,
+    ...basePatch,
     updated_at: nowIso,
   };
   if (cleanUnit) {
     fullPatch.stock_unit = cleanUnit;
   }
-  if (typeof updates.price === 'number' && !Number.isNaN(updates.price) && updates.price >= 0) {
-    fullPatch.price = updates.price;
+  if (hasPaymentField) {
+    fullPatch.payment_info = cleanPaymentInfo ?? null;
   }
 
   let { data, error } = await supabase
@@ -967,35 +1129,63 @@ export async function updateProductInDb(
     .update(fullPatch)
     .eq('id', productId)
     .select('*')
-    .single();
+    .maybeSingle();
 
   if (
     error &&
     (isMissingColumnError(error, 'stock_unit') ||
+      isMissingColumnError(error, 'payment_info') ||
       isMissingColumnError(error, 'updated_at') ||
       error.code === '22P02')
   ) {
-    const fallbackPatch: Record<string, unknown> = {
-      stock: error.code === '22P02' ? Math.max(0, Math.round(cleanStock)) : cleanStock,
-    };
-    if (typeof fullPatch.price === 'number') {
-      fallbackPatch.price = fullPatch.price;
+    const fallbackPatch: Record<string, unknown> = { ...basePatch };
+    if (!isMissingColumnError(error, 'stock_unit') && cleanUnit) {
+      fallbackPatch.stock_unit = cleanUnit;
     }
-    const retry = await supabase
+    if (!isMissingColumnError(error, 'payment_info') && hasPaymentField) {
+      fallbackPatch.payment_info = cleanPaymentInfo ?? null;
+    }
+    if (!isMissingColumnError(error, 'updated_at')) {
+      fallbackPatch.updated_at = nowIso;
+    }
+    if (error.code === '22P02' && typeof fallbackPatch.stock === 'number') {
+      fallbackPatch.stock = Math.max(0, Math.round(fallbackPatch.stock));
+    }
+
+    let retry = await supabase
       .from('products')
       .update(fallbackPatch)
       .eq('id', productId)
       .select('*')
-      .single();
+      .maybeSingle();
+
+    if (
+      retry.error &&
+      (isMissingColumnError(retry.error, 'stock_unit') ||
+        isMissingColumnError(retry.error, 'payment_info') ||
+        isMissingColumnError(retry.error, 'updated_at') ||
+        retry.error.code === '22P02')
+    ) {
+      const safePatch: Record<string, unknown> = { ...basePatch };
+      if (typeof safePatch.stock === 'number') {
+        safePatch.stock = Math.max(0, Math.round(safePatch.stock));
+      }
+      retry = await supabase
+        .from('products')
+        .update(safePatch)
+        .eq('id', productId)
+        .select('*')
+        .maybeSingle();
+    }
     data = retry.data;
     error = retry.error;
   }
 
   if (error || !data) {
     const msg =
-      error?.code === '42501'
+      error?.code === '42501' || error?.code === 'PGRST116' || (!error && !data)
         ? 'Sem permissão para atualizar este produto no Supabase. Re-execute o script SQL para atualizar as políticas.'
-        : error?.message || 'Não foi possível atualizar o stock no Supabase.';
+        : error?.message || 'Não foi possível atualizar o produto no Supabase.';
     return { ok: false, error: msg };
   }
 
@@ -1003,6 +1193,10 @@ export async function updateProductInDb(
   if (cleanUnit) {
     updated.stockUnit = cleanUnit;
     saveCachedProductUnit(updated.id, cleanUnit);
+  }
+  if (hasPaymentField) {
+    updated.paymentInfo = cleanPaymentInfo;
+    saveCachedProductPayment(updated.id, cleanPaymentInfo);
   }
   if (!updated.updatedAt) {
     updated.updatedAt = nowIso;
@@ -1012,6 +1206,104 @@ export async function updateProductInDb(
     ok: true,
     product: updated,
   };
+}
+
+export async function authorizeDigitalOrderInDb(
+  orderId: string,
+  authorized: boolean,
+  catalog: Product[] = []
+): Promise<{ ok: boolean; order?: MarketplaceOrder; error?: string }> {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+
+  const nowIso = new Date().toISOString();
+  const nextStatus = authorized ? 'delivered' : 'confirmed';
+
+  // Prefer SECURITY DEFINER RPC when deployed in Supabase
+  const rpcRes = await supabase.rpc('authorize_marketplace_digital_order', {
+    p_order_id: orderId,
+    p_authorized: authorized,
+  });
+
+  if (!rpcRes.error && rpcRes.data) {
+    const rpcRow = Array.isArray(rpcRes.data)
+      ? (rpcRes.data[0] as DbOrderRow | undefined)
+      : (rpcRes.data as DbOrderRow);
+    if (rpcRow) {
+      const order = dbOrderToOrder(rpcRow, catalog);
+      order.digitalAuthorized = authorized;
+      if (authorized && !order.digitalAuthorizedAt) {
+        order.digitalAuthorizedAt = nowIso;
+      }
+      return { ok: true, order };
+    }
+  }
+
+  // Fallback to direct table update (when RPC is not yet created or older schema is used)
+  let { data, error } = await supabase
+    .from('orders')
+    .update({
+      status: nextStatus,
+      digital_authorized: authorized,
+      digital_authorized_at: authorized ? nowIso : null,
+    })
+    .eq('id', orderId)
+    .select('*')
+    .maybeSingle();
+
+  if (
+    error &&
+    (isMissingColumnError(error, 'digital_authorized') ||
+      isMissingColumnError(error, 'digital_authorized_at'))
+  ) {
+    const retry = await supabase
+      .from('orders')
+      .update({ status: nextStatus })
+      .eq('id', orderId)
+      .select('*')
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error || !data) {
+    const rpcErrMsg = rpcRes.error?.message || '';
+    const isMissingRpc =
+      rpcRes.error?.code === 'PGRST202' ||
+      rpcRes.error?.code === '42883' ||
+      rpcErrMsg.toLowerCase().includes('could not find the function') ||
+      rpcErrMsg.toLowerCase().includes('does not exist');
+
+    if (
+      error?.code === '42501' ||
+      error?.code === 'PGRST116' ||
+      (!error && !data) ||
+      isMissingRpc
+    ) {
+      return {
+        ok: false,
+        error:
+          'Não foi possível gravar a autorização no Supabase porque o script SQL atualizado ainda não foi executado (políticas/função da tabela orders). Execute o script SQL atualizado no SQL Editor do Supabase e tente novamente.',
+      };
+    }
+
+    return {
+      ok: false,
+      error:
+        error?.message ||
+        rpcErrMsg ||
+        'Não foi possível atualizar a autorização do pedido.',
+    };
+  }
+
+  const order = dbOrderToOrder(data as DbOrderRow, catalog);
+  order.digitalAuthorized = authorized;
+  if (authorized && !order.digitalAuthorizedAt) {
+    order.digitalAuthorizedAt = nowIso;
+  }
+
+  return { ok: true, order };
 }
 
 export async function placeOrderInDb(params: {
@@ -1042,7 +1334,9 @@ export async function placeOrderInDb(params: {
     municipality: item.municipality,
     quantity: item.quantity,
     digitalFile: item.digitalFile,
+    courseModules: item.courseModules,
     videoUrl: item.videoUrl,
+    paymentInfo: item.paymentInfo,
     description: item.description,
     stock: item.stock,
     stockUnit: item.stockUnit,
@@ -1066,8 +1360,11 @@ export async function placeOrderInDb(params: {
     };
   }
 
+  const createdOrder = dbOrderToOrder(data as DbOrderRow, params.items);
+  createdOrder.digitalAuthorized = false;
+
   return {
     ok: true,
-    order: dbOrderToOrder(data as DbOrderRow, params.items),
+    order: createdOrder,
   };
 }

@@ -27,6 +27,7 @@ import {
 import {
   CartItem,
   GeoLocation,
+  MarketplaceOrder,
   PaymentMethod,
   Product,
   ProductCategory,
@@ -36,9 +37,12 @@ import {
 } from './types';
 import { supabase } from './lib/supabase';
 import {
+  authorizeDigitalOrderInDb,
   createProductInDb,
+  extractPurchasedProducts,
   fetchMarketplaceBootstrap,
   placeOrderInDb,
+  ProductUpdatePayload,
   signOutFromSupabase,
   updateProductInDb,
   updateRegistrationLocationInDb,
@@ -128,6 +132,7 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [currentView, setCurrentView] = useState<AppView>('store');
+  const [orders, setOrders] = useState<MarketplaceOrder[]>([]);
   const [purchasedItems, setPurchasedItems] = useState<Product[]>([]);
 
   const inFlightSyncRef = useRef<Promise<void> | null>(null);
@@ -164,6 +169,7 @@ export default function App() {
       } else {
         setCurrentUser(null);
       }
+      setOrders(res.orders);
       setPurchasedItems(res.purchasedItems);
     })().finally(() => {
       inFlightSyncRef.current = null;
@@ -375,6 +381,14 @@ export default function App() {
       return { ok: false, error: res.error };
     }
 
+    if (res.order) {
+      const createdOrder = res.order;
+      setOrders((prev) => [
+        createdOrder,
+        ...prev.filter((o) => o.id !== createdOrder.id),
+      ]);
+    }
+
     return { ok: true, orderCode: res.order?.orderCode };
   };
 
@@ -485,6 +499,7 @@ export default function App() {
   const handleLogout = () => {
     void signOutFromSupabase();
     setCurrentUser(null);
+    setOrders([]);
     setPurchasedItems([]);
     setCurrentView('store');
   };
@@ -516,7 +531,7 @@ export default function App() {
 
   const handleUpdateProduct = async (
     productId: string,
-    updates: { stock: number; stockUnit?: string; price?: number }
+    updates: ProductUpdatePayload
   ) => {
     if (schemaMissing) {
       return {
@@ -527,7 +542,7 @@ export default function App() {
     if (!currentUser) {
       return {
         ok: false,
-        error: 'Inicie sessão como vendedor para atualizar o stock.',
+        error: 'Inicie sessão como vendedor para atualizar o produto.',
       };
     }
 
@@ -547,12 +562,44 @@ export default function App() {
       prev.map((item) =>
         item.id === productId
           ? {
-              ...item,
-              stock: updatedProduct.stock,
-              stockUnit: updatedProduct.stockUnit,
-              price: updatedProduct.price,
+              ...updatedProduct,
+              quantity:
+                updatedProduct.category === 'produtos_digitais'
+                  ? item.quantity
+                  : Math.min(Math.max(1, updatedProduct.stock || 1), item.quantity),
             }
           : item
+      )
+    );
+    return { ok: true };
+  };
+
+  const handleAuthorizeDigitalOrder = async (
+    orderId: string,
+    authorized: boolean
+  ) => {
+    if (schemaMissing) {
+      return {
+        ok: false,
+        error: 'Execute o script SQL no Supabase antes de autorizar entregas.',
+      };
+    }
+    const res = await authorizeDigitalOrderInDb(orderId, authorized, products);
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+    setOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId
+          ? {
+              ...(res.order || o),
+              status: authorized ? 'delivered' : 'confirmed',
+              digitalAuthorized: authorized,
+              digitalAuthorizedAt: authorized
+                ? res.order?.digitalAuthorizedAt || new Date().toISOString()
+                : undefined,
+            }
+          : o
       )
     );
     return { ok: true };
@@ -647,6 +694,42 @@ export default function App() {
     );
   }, [registrations, selectedProduct]);
 
+  const buyerOrders = useMemo(() => {
+    if (!currentUser) return [];
+    const emailLower = (currentUser.email || '').trim().toLowerCase();
+    return orders.filter(
+      (o) =>
+        (o.buyerEmail || '').trim().toLowerCase() === emailLower ||
+        (currentUser.role === 'aluno' && !o.buyerEmail)
+    );
+  }, [orders, currentUser]);
+
+  const buyerPurchasedItems = useMemo(() => {
+    if (buyerOrders.length > 0) {
+      return extractPurchasedProducts(buyerOrders);
+    }
+    return purchasedItems;
+  }, [buyerOrders, purchasedItems]);
+
+  const sellerOrders = useMemo(() => {
+    if (!currentUser || currentUser.role !== 'vendedor') return [];
+    const myVendorLower = (currentUser.vendorName || currentUser.name)
+      .trim()
+      .toLowerCase();
+    const myProductIds = new Set(
+      products
+        .filter((p) => (p.vendor || '').trim().toLowerCase() === myVendorLower)
+        .map((p) => p.id)
+    );
+    return orders.filter((o) =>
+      o.items.some(
+        (item) =>
+          (item.vendor || '').trim().toLowerCase() === myVendorLower ||
+          myProductIds.has(item.id)
+      )
+    );
+  }, [orders, currentUser, products]);
+
   const cartTotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const cartItemCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
   const hasActiveFilters =
@@ -703,6 +786,8 @@ export default function App() {
               products={products.filter(
                 (p) => p.vendor === (currentUser.vendorName || currentUser.name)
               )}
+              orders={sellerOrders}
+              onAuthorizeDigitalOrder={handleAuthorizeDigitalOrder}
               onAddProduct={handleAddProduct}
               onUpdateProduct={handleUpdateProduct}
               registrationStatus={currentUser.status}
@@ -719,7 +804,9 @@ export default function App() {
               userName={currentUser.name}
               phone={currentUser.phone}
               whatsapp={currentUser.whatsapp || currentUser.phone}
-              purchasedItems={purchasedItems}
+              purchasedItems={buyerPurchasedItems}
+              orders={buyerOrders}
+              registrations={registrations}
               availableProducts={products}
               onExplore={() => setCurrentView('store')}
               onAddToCart={(product) => handleAddToCart(product, 1)}

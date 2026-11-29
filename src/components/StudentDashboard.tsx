@@ -1,6 +1,27 @@
 import React, { useState } from 'react';
-import { BookOpen, Download, Package, PlayCircle, ArrowRight, MapPin, Clock, CheckCircle2, Phone, MessageCircle } from 'lucide-react';
-import { GeoLocation, Product, RegistrationStatus } from '../types';
+import {
+  BookOpen,
+  Download,
+  Package,
+  PlayCircle,
+  ArrowRight,
+  MapPin,
+  Clock,
+  CheckCircle2,
+  Phone,
+  MessageCircle,
+  Lock,
+  X,
+  ExternalLink,
+} from 'lucide-react';
+import {
+  DigitalFileAsset,
+  GeoLocation,
+  MarketplaceOrder,
+  Product,
+  RegistrationStatus,
+  UserRegistration,
+} from '../types';
 import {
   ANGOLA_PROVINCE_COORDS,
   formatFileSize,
@@ -17,6 +38,8 @@ interface StudentDashboardProps {
   phone?: string;
   whatsapp?: string;
   purchasedItems: Product[];
+  orders?: MarketplaceOrder[];
+  registrations?: UserRegistration[];
   availableProducts: Product[];
   onExplore: () => void;
   onAddToCart: (product: Product) => void;
@@ -26,11 +49,58 @@ interface StudentDashboardProps {
   onUpdateLocation?: (location: GeoLocation) => void;
 }
 
+function isVideoAsset(file?: DigitalFileAsset): boolean {
+  if (!file) return false;
+  const mime = (file.mimeType || '').toLowerCase();
+  const name = (file.name || '').toLowerCase();
+  const url = (file.url || file.externalUrl || '').toLowerCase();
+  return (
+    mime.startsWith('video/') ||
+    /\.(mp4|webm|ogg|mov|m4v)(\?|$)/.test(name) ||
+    /\.(mp4|webm|ogg|mov|m4v)(\?|$)/.test(url)
+  );
+}
+
+function toEmbedUrl(rawUrl: string): { kind: 'iframe' | 'video' | 'external'; src: string } {
+  const url = (rawUrl || '').trim();
+  if (!url) return { kind: 'external', src: '' };
+
+  const ytMatch = url.match(
+    /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,})/
+  );
+  if (ytMatch?.[1]) {
+    return {
+      kind: 'iframe',
+      src: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0`,
+    };
+  }
+
+  const vimeoMatch = url.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+  if (vimeoMatch?.[1]) {
+    return {
+      kind: 'iframe',
+      src: `https://player.vimeo.com/video/${vimeoMatch[1]}`,
+    };
+  }
+
+  if (
+    url.startsWith('blob:') ||
+    url.startsWith('data:video/') ||
+    /\.(mp4|webm|ogg|mov|m4v)(\?|$)/i.test(url)
+  ) {
+    return { kind: 'video', src: url };
+  }
+
+  return { kind: 'external', src: url };
+}
+
 export function StudentDashboard({
   userName,
   phone,
   whatsapp,
   purchasedItems,
+  orders = [],
+  registrations = [],
   availableProducts,
   onExplore,
   onAddToCart,
@@ -55,6 +125,10 @@ export function StudentDashboard({
     }
   );
   const [savedNotice, setSavedNotice] = useState(false);
+  const [watchingProduct, setWatchingProduct] = useState<Product | null>(null);
+  const [activeVideoUrl, setActiveVideoUrl] = useState<string>('');
+  const [activeLessonTitle, setActiveLessonTitle] = useState<string>('');
+
   const digitalItems = purchasedItems.filter(
     (item) => item.category === 'produtos_digitais'
   );
@@ -67,6 +141,48 @@ export function StudentDashboard({
     .filter((item) => !purchasedIds.has(item.id))
     .slice(0, 4);
 
+  const getDigitalAuthorization = (itemId: string): boolean => {
+    const matchingOrders = orders.filter((order) =>
+      order.items.some((oi) => oi.id === itemId)
+    );
+    if (matchingOrders.length === 0) return false;
+    return matchingOrders.some(
+      (o) => o.digitalAuthorized === true || o.status === 'delivered'
+    );
+  };
+
+  const getPrimaryVideoUrl = (item: Product): string => {
+    const firstLessonUrl = item.courseModules
+      ?.flatMap((m) => m.lessons)
+      .find((l) => l.videoUrl)?.videoUrl;
+    if (firstLessonUrl) return firstLessonUrl;
+    if (item.videoUrl) return item.videoUrl;
+    if (isVideoAsset(item.digitalFile)) {
+      return item.digitalFile?.url || item.digitalFile?.externalUrl || '';
+    }
+    return '';
+  };
+
+  const handleOpenVideoPlayer = (item: Product) => {
+    const firstUrl = getPrimaryVideoUrl(item);
+    const firstLesson = item.courseModules
+      ?.flatMap((m) => m.lessons)
+      .find((l) => l.videoUrl);
+    setWatchingProduct(item);
+    setActiveVideoUrl(firstUrl);
+    setActiveLessonTitle(firstLesson?.title || item.title);
+  };
+
+  const findSellerContact = (vendorName: string) => {
+    const normalized = vendorName.trim().toLowerCase();
+    return registrations.find(
+      (r) =>
+        r.role === 'vendedor' &&
+        ((r.vendorName || '').trim().toLowerCase() === normalized ||
+          (r.name || '').trim().toLowerCase() === normalized)
+    );
+  };
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-12">
       <div className="pb-8 border-b border-[#E5E5E3] mb-8 flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -78,7 +194,7 @@ export function StudentDashboard({
             Compras & Entregas Digitais
           </h2>
           <p className="text-sm text-[#525252] mt-1">
-            Bem-vindo, <span className="font-semibold text-[#141413]">{userName}</span>. Aceda aos seus ficheiros digitais e configure o seu endereço de entrega por província e município.
+            Bem-vindo, <span className="font-semibold text-[#141413]">{userName}</span>. Aceda aos seus ficheiros digitais e vídeos após autorização do vendedor.
           </p>
           {(telHref || waHref) && (
             <div className="flex flex-wrap items-center gap-2 mt-2.5">
@@ -171,11 +287,18 @@ export function StudentDashboard({
         </div>
       )}
 
-      {/* Purchased Digital Products (Automatic Delivery) */}
+      {/* Purchased Digital Products (Unlocked only after seller authorization) */}
       <section className="mb-12">
-        <h3 className="font-display text-lg font-bold text-[#141413] mb-5">
-          Produtos Digitais Desbloqueados
-        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-5">
+          <div>
+            <h3 className="font-display text-lg font-bold text-[#141413]">
+              Os Meus Produtos Digitais ({digitalItems.length})
+            </h3>
+            <p className="text-xs text-[#525252]">
+              O botão «Descarregar Agora» e o leitor de vídeo ficam disponíveis assim que o vendedor autorizar o seu pedido.
+            </p>
+          </div>
+        </div>
 
         {digitalItems.length === 0 ? (
           <div className="text-center py-12 bg-white rounded-xl border border-dashed border-[#D4D4D0]">
@@ -193,61 +316,255 @@ export function StudentDashboard({
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {digitalItems.map((item, idx) => (
-              <div
-                key={`${item.id}-${idx}`}
-                className="bg-white rounded-xl border border-[#E5E5E3] overflow-hidden flex flex-col"
-              >
-                <div className="relative aspect-[4/3] bg-[#F2F0EC]">
-                  <img
-                    src={item.imageUrl || getDefaultCoverByCategory(item.category)}
-                    alt={item.title}
-                    onError={(e) => {
-                      e.currentTarget.onerror = null;
-                      e.currentTarget.src = getDefaultCoverByCategory(item.category);
-                    }}
-                    className="object-cover w-full h-full"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-                <div className="p-5 flex flex-col flex-1">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#15803D] mb-1">
-                    {item.subcategory} · Entrega Automática
-                  </p>
-                  <h4 className="font-display text-base font-semibold text-[#141413] mb-1.5 line-clamp-2">
-                    {item.title}
-                  </h4>
-                  <p className="text-xs text-[#525252] mb-4 line-clamp-2">
-                    {item.digitalFile?.name
-                      ? `Ficheiro: ${item.digitalFile.name} (${formatFileSize(item.digitalFile.size)})`
-                      : item.description}
-                  </p>
+            {digitalItems.map((item, idx) => {
+              const isAuthorized = getDigitalAuthorization(item.id);
+              const primaryVideo = getPrimaryVideoUrl(item);
+              const sellerReg = findSellerContact(item.vendor);
+              const sellerWaHref = formatWhatsAppHref(
+                sellerReg?.whatsapp || sellerReg?.phone,
+                `Olá ${item.vendor}, comprei o produto digital "${item.title}" no Kwanza Market e aguardo autorização para descarregar/assistir.`
+              );
 
-                  <div className="mt-auto flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => triggerDigitalDownload(item)}
-                      className="flex-1 bg-[#141413] text-white text-xs font-semibold py-2.5 px-3 rounded-lg hover:bg-[#15803D] transition-colors flex items-center justify-center gap-1.5"
+              return (
+                <div
+                  key={`${item.id}-${idx}`}
+                  className="bg-white rounded-xl border border-[#E5E5E3] overflow-hidden flex flex-col"
+                >
+                  <div className="relative aspect-[4/3] bg-[#F2F0EC]">
+                    <img
+                      src={item.imageUrl || getDefaultCoverByCategory(item.category)}
+                      alt={item.title}
+                      onError={(e) => {
+                        e.currentTarget.onerror = null;
+                        e.currentTarget.src = getDefaultCoverByCategory(item.category);
+                      }}
+                      className="object-cover w-full h-full"
+                      referrerPolicy="no-referrer"
+                    />
+                    <span
+                      className={`absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold shadow-xs ${
+                        isAuthorized
+                          ? 'bg-[#15803D] text-white'
+                          : 'bg-amber-400 text-gray-900'
+                      }`}
                     >
-                      <Download className="h-3.5 w-3.5" /> Descarregar Ficheiro
-                    </button>
-                    {item.videoUrl && (
-                      <a
-                        href={item.videoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="px-3 py-2.5 rounded-lg border border-[#E5E5E3] text-[#141413] hover:border-[#141413] text-xs font-semibold inline-flex items-center gap-1"
-                      >
-                        <PlayCircle className="h-3.5 w-3.5" /> Abrir
-                      </a>
+                      {isAuthorized ? (
+                        <>
+                          <CheckCircle2 className="h-3 w-3" />
+                          Autorizado pelo Vendedor
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="h-3 w-3" />
+                          Aguardando Autorização
+                        </>
+                      )}
+                    </span>
+                  </div>
+                  <div className="p-5 flex flex-col flex-1">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#15803D] mb-1">
+                      {item.subcategory} · {item.vendor}
+                    </p>
+                    <h4 className="font-display text-base font-semibold text-[#141413] mb-1.5 line-clamp-2">
+                      {item.title}
+                    </h4>
+                    <p className="text-xs text-[#525252] mb-4 line-clamp-2">
+                      {item.digitalFile?.name
+                        ? `Ficheiro: ${item.digitalFile.name} (${formatFileSize(item.digitalFile.size)})`
+                        : item.description}
+                    </p>
+
+                    {isAuthorized ? (
+                      <div className="mt-auto flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => triggerDigitalDownload(item)}
+                          className="flex-1 bg-[#15803D] text-white text-xs font-bold py-2.5 px-3 rounded-lg hover:bg-[#166534] transition-colors flex items-center justify-center gap-1.5"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Descarregar Agora
+                        </button>
+                        {primaryVideo && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenVideoPlayer(item)}
+                            className="px-3.5 py-2.5 rounded-lg bg-[#141413] text-white hover:bg-gray-800 text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <PlayCircle className="h-3.5 w-3.5" />
+                            Assistir Vídeo
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="mt-auto space-y-2.5">
+                        <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[11px] flex items-start gap-2">
+                          <Lock className="h-3.5 w-3.5 text-amber-700 shrink-0 mt-0.5" />
+                          <span>
+                            O botão <strong>«Descarregar Agora»</strong> e o vídeo serão liberados assim que <strong>{item.vendor}</strong> autorizar o pedido.
+                          </span>
+                        </div>
+                        {sellerWaHref && (
+                          <a
+                            href={sellerWaHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-emerald-50 border border-emerald-200 text-[#15803D] text-xs font-bold hover:bg-emerald-100 transition-colors"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            Solicitar Autorização no WhatsApp
+                          </a>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
+
+      {/* Built-in Digital Video & Course Viewer Modal */}
+      {watchingProduct && (
+        <div className="fixed inset-0 z-[70] bg-gray-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-2xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200 bg-[#F4F7F5]">
+              <div className="min-w-0 pr-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#15803D]">
+                  {watchingProduct.subcategory} · {watchingProduct.vendor}
+                </p>
+                <h3 className="font-display text-lg font-bold text-gray-900 truncate">
+                  {activeLessonTitle || watchingProduct.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWatchingProduct(null)}
+                className="w-8 h-8 rounded-full border border-gray-300 bg-white flex items-center justify-center text-gray-600 hover:text-gray-900 shrink-0"
+                aria-label="Fechar leitor de vídeo"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {(() => {
+                const media = toEmbedUrl(activeVideoUrl);
+                if (media.kind === 'iframe') {
+                  return (
+                    <div className="aspect-video w-full rounded-xl overflow-hidden bg-black">
+                      <iframe
+                        src={media.src}
+                        title={activeLessonTitle || watchingProduct.title}
+                        className="w-full h-full"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        allowFullScreen
+                      />
+                    </div>
+                  );
+                }
+                if (media.kind === 'video') {
+                  return (
+                    <video
+                      key={media.src}
+                      src={media.src}
+                      controls
+                      className="w-full aspect-video rounded-xl bg-black"
+                    />
+                  );
+                }
+                return (
+                  <div className="bg-[#F4F7F5] border border-gray-200 rounded-xl p-6 text-center space-y-3">
+                    <PlayCircle className="h-10 w-10 text-[#15803D] mx-auto" />
+                    <p className="text-sm font-semibold text-gray-800">
+                      Este conteúdo abre numa plataforma externa ou ficheiro direto.
+                    </p>
+                    {media.src && (
+                      <a
+                        href={media.src}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-[#15803D] text-white text-xs font-bold hover:bg-[#166534]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        Abrir Vídeo / Conteúdo
+                      </a>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {watchingProduct.courseModules &&
+                watchingProduct.courseModules.some((m) => m.lessons.length > 0) && (
+                  <div className="space-y-2.5 pt-2 border-t border-gray-200">
+                    <p className="text-xs font-bold uppercase tracking-wider text-gray-500">
+                      Aulas & Vídeos do Curso
+                    </p>
+                    <div className="space-y-2">
+                      {watchingProduct.courseModules.map((mod) => (
+                        <div
+                          key={mod.id}
+                          className="bg-[#FAFAF8] border border-gray-200 rounded-xl p-3 space-y-1.5"
+                        >
+                          <p className="text-xs font-bold text-gray-900">{mod.title}</p>
+                          <div className="space-y-1">
+                            {mod.lessons.map((lesson) => {
+                              const selected =
+                                lesson.videoUrl && lesson.videoUrl === activeVideoUrl;
+                              return (
+                                <button
+                                  key={lesson.id}
+                                  type="button"
+                                  disabled={!lesson.videoUrl}
+                                  onClick={() => {
+                                    setActiveVideoUrl(lesson.videoUrl);
+                                    setActiveLessonTitle(lesson.title);
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-left transition-colors ${
+                                    selected
+                                      ? 'bg-[#15803D] text-white'
+                                      : 'bg-white border border-gray-200 text-gray-800 hover:border-[#15803D]'
+                                  } disabled:opacity-50`}
+                                >
+                                  <span className="inline-flex items-center gap-2 truncate">
+                                    <PlayCircle className="h-3.5 w-3.5 shrink-0" />
+                                    {lesson.title}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-gray-200">
+                <button
+                  type="button"
+                  onClick={() => triggerDigitalDownload(watchingProduct)}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#15803D] text-white text-xs font-bold hover:bg-[#166534]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Descarregar Agora
+                </button>
+                {activeVideoUrl && (
+                  <a
+                    href={activeVideoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-700 hover:text-[#15803D]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Abrir em nova aba
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Purchased Physical Orders */}
       {physicalItems.length > 0 && (
