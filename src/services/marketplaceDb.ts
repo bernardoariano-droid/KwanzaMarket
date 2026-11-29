@@ -197,6 +197,27 @@ function saveCachedProductPayment(
   }
 }
 
+function removeCachedProductMeta(productId: string) {
+  if (typeof window === 'undefined' || !productId) return;
+  try {
+    const units = readCachedProductUnits();
+    if (productId in units) {
+      delete units[productId];
+      window.localStorage.setItem(PRODUCT_UNITS_CACHE_KEY, JSON.stringify(units));
+    }
+    const payments = readCachedProductPayments();
+    if (productId in payments) {
+      delete payments[productId];
+      window.localStorage.setItem(
+        PRODUCT_PAYMENT_CACHE_KEY,
+        JSON.stringify(payments)
+      );
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function sanitizePaymentInfo(
   raw: unknown
 ): ProductPaymentInfo | undefined {
@@ -1208,6 +1229,166 @@ export async function updateProductInDb(
   };
 }
 
+export async function deleteProductInDb(
+  productId: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) {
+    return { ok: false, error: 'Supabase não configurado.' };
+  }
+
+  const { data, error } = await supabase
+    .from('products')
+    .delete()
+    .eq('id', productId)
+    .select('id')
+    .maybeSingle();
+
+  if (error || !data) {
+    const rawDetail = error?.message || '';
+    const msg =
+      error?.code === '42501' || error?.code === 'PGRST116' || (!error && !data)
+        ? `Sem permissão ou política SQL em falta para apagar este produto no Supabase. Re-execute o script SQL atualizado no SQL Editor.${rawDetail ? ` (${rawDetail})` : ''}`
+        : rawDetail || 'Não foi possível apagar o produto no Supabase.';
+    return { ok: false, error: msg };
+  }
+
+  removeCachedProductMeta(productId);
+  return { ok: true };
+}
+
+export async function deleteStoreInDb(params: {
+  regId: string;
+  vendorNames?: string[];
+  productIds?: string[];
+}): Promise<{ ok: boolean; deletedProductIds: string[]; error?: string }> {
+  if (!supabase) {
+    return { ok: false, deletedProductIds: [], error: 'Supabase não configurado.' };
+  }
+
+  const candidateIds = Array.from(
+    new Set((params.productIds || []).filter((id) => Boolean(id && id.trim())))
+  );
+  const candidateVendors = Array.from(
+    new Set((params.vendorNames || []).map((v) => v.trim()).filter(Boolean))
+  );
+
+  // Prefer SECURITY DEFINER RPC for atomic store + product deletion
+  const rpcRes = await supabase.rpc('admin_delete_seller_store', {
+    p_reg_id: params.regId,
+  });
+
+  if (!rpcRes.error && rpcRes.data) {
+    const rawIds = (rpcRes.data as { deleted_product_ids?: unknown })
+      ?.deleted_product_ids;
+    const deletedProductIds = Array.isArray(rawIds)
+      ? rawIds.filter((id): id is string => typeof id === 'string')
+      : candidateIds;
+
+    Array.from(new Set([...candidateIds, ...deletedProductIds])).forEach(
+      removeCachedProductMeta
+    );
+
+    return { ok: true, deletedProductIds };
+  }
+
+  const rpcErrMsg = rpcRes.error?.message || '';
+  const isMissingRpc =
+    rpcRes.error?.code === 'PGRST202' ||
+    rpcRes.error?.code === '42883' ||
+    rpcErrMsg.toLowerCase().includes('could not find the function') ||
+    rpcErrMsg.toLowerCase().includes('does not exist');
+
+  if (rpcRes.error && !isMissingRpc) {
+    return {
+      ok: false,
+      deletedProductIds: [],
+      error: rpcErrMsg || 'Não foi possível apagar a loja no Supabase.',
+    };
+  }
+
+  // Fallback to direct deletes when RPC is not yet created
+  const deletedSet = new Set<string>();
+
+  const { data: byRegDeleted, error: byRegErr } = await supabase
+    .from('products')
+    .delete()
+    .eq('seller_reg_id', params.regId)
+    .select('id');
+
+  if (byRegErr?.code === '42501') {
+    return {
+      ok: false,
+      deletedProductIds: [],
+      error: `Sem permissão para apagar os produtos desta loja. Execute o script SQL atualizado no Supabase SQL Editor. (${byRegErr.message})`,
+    };
+  }
+  if (Array.isArray(byRegDeleted)) {
+    byRegDeleted.forEach((row) => {
+      if (row && typeof (row as { id?: unknown }).id === 'string') {
+        deletedSet.add((row as { id: string }).id);
+      }
+    });
+  }
+
+  const remainingIds = candidateIds.filter((id) => !deletedSet.has(id));
+  if (remainingIds.length > 0) {
+    const { data: byIdDeleted } = await supabase
+      .from('products')
+      .delete()
+      .in('id', remainingIds)
+      .select('id');
+    if (Array.isArray(byIdDeleted)) {
+      byIdDeleted.forEach((row) => {
+        if (row && typeof (row as { id?: unknown }).id === 'string') {
+          deletedSet.add((row as { id: string }).id);
+        }
+      });
+    }
+  }
+
+  if (candidateVendors.length > 0) {
+    const { data: byVendorDeleted } = await supabase
+      .from('products')
+      .delete()
+      .in('vendor', candidateVendors)
+      .select('id');
+    if (Array.isArray(byVendorDeleted)) {
+      byVendorDeleted.forEach((row) => {
+        if (row && typeof (row as { id?: unknown }).id === 'string') {
+          deletedSet.add((row as { id: string }).id);
+        }
+      });
+    }
+  }
+
+  const { data: regDeleted, error: regDeleteErr } = await supabase
+    .from('registrations')
+    .delete()
+    .eq('id', params.regId)
+    .select('id')
+    .maybeSingle();
+
+  if (regDeleteErr || !regDeleted) {
+    const rawDetail = regDeleteErr?.message || rpcErrMsg;
+    const msg =
+      regDeleteErr?.code === '42501' ||
+      regDeleteErr?.code === 'PGRST116' ||
+      (!regDeleteErr && !regDeleted)
+        ? `Sem permissão ou política SQL em falta para apagar lojas na tabela registrations. Execute o script SQL atualizado no Supabase SQL Editor.${rawDetail ? ` (${rawDetail})` : ''}`
+        : rawDetail || 'Não foi possível apagar a loja no Supabase.';
+    return { ok: false, deletedProductIds: [], error: msg };
+  }
+
+  Array.from(new Set([...candidateIds, ...Array.from(deletedSet)])).forEach(
+    removeCachedProductMeta
+  );
+
+  return {
+    ok: true,
+    deletedProductIds: Array.from(new Set([...candidateIds, ...Array.from(deletedSet)])),
+  };
+}
+
 export async function authorizeDigitalOrderInDb(
   orderId: string,
   authorized: boolean,
@@ -1240,6 +1421,21 @@ export async function authorizeDigitalOrderInDb(
     }
   }
 
+  const rpcErrMsg = rpcRes.error?.message || '';
+  const isMissingRpc =
+    rpcRes.error?.code === 'PGRST202' ||
+    rpcRes.error?.code === '42883' ||
+    rpcErrMsg.toLowerCase().includes('could not find the function') ||
+    rpcErrMsg.toLowerCase().includes('does not exist');
+
+  // If the RPC ran and returned an explicit error (not missing function), surface it clearly
+  if (rpcRes.error && !isMissingRpc && !isMissingColumnError(rpcRes.error)) {
+    return {
+      ok: false,
+      error: rpcErrMsg || 'Não foi possível autorizar este pedido no Supabase.',
+    };
+  }
+
   // Fallback to direct table update (when RPC is not yet created or older schema is used)
   let { data, error } = await supabase
     .from('orders')
@@ -1268,32 +1464,17 @@ export async function authorizeDigitalOrderInDb(
   }
 
   if (error || !data) {
-    const rpcErrMsg = rpcRes.error?.message || '';
-    const isMissingRpc =
-      rpcRes.error?.code === 'PGRST202' ||
-      rpcRes.error?.code === '42883' ||
-      rpcErrMsg.toLowerCase().includes('could not find the function') ||
-      rpcErrMsg.toLowerCase().includes('does not exist');
-
-    if (
-      error?.code === '42501' ||
-      error?.code === 'PGRST116' ||
-      (!error && !data) ||
-      isMissingRpc
-    ) {
+    const rawDetail = error?.message || rpcErrMsg;
+    if (error?.code === '42501' || error?.code === 'PGRST116' || (!error && !data)) {
       return {
         ok: false,
-        error:
-          'Não foi possível gravar a autorização no Supabase porque o script SQL atualizado ainda não foi executado (políticas/função da tabela orders). Execute o script SQL atualizado no SQL Editor do Supabase e tente novamente.',
+        error: `Sem permissão ou política SQL em falta na tabela orders. Execute o script SQL completo no Supabase SQL Editor.${rawDetail ? ` (${rawDetail})` : ''}`,
       };
     }
 
     return {
       ok: false,
-      error:
-        error?.message ||
-        rpcErrMsg ||
-        'Não foi possível atualizar a autorização do pedido.',
+      error: rawDetail || 'Não foi possível atualizar a autorização do pedido.',
     };
   }
 

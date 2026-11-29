@@ -19,6 +19,7 @@ import {
   ChevronDown,
   ChevronUp,
   Users,
+  Trash2,
 } from 'lucide-react';
 import {
   Product,
@@ -44,6 +45,9 @@ interface AdminDashboardProps {
     status: RegistrationStatus,
     reviewNote?: string
   ) => Promise<{ ok: boolean; error?: string } | void>;
+  onDeleteStore?: (
+    registration: UserRegistration
+  ) => Promise<{ ok: boolean; error?: string } | void>;
   onRefresh?: () => Promise<void> | void;
   onBackToStore: () => void;
 }
@@ -56,6 +60,7 @@ export function AdminDashboard({
   registrations,
   products,
   onUpdateStatus,
+  onDeleteStore,
   onRefresh,
   onBackToStore,
 }: AdminDashboardProps) {
@@ -66,6 +71,8 @@ export function AdminDashboard({
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [confirmDeleteStoreId, setConfirmDeleteStoreId] = useState<string | null>(null);
+  const [deletingStoreId, setDeletingStoreId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [expandedSellerProductsId, setExpandedSellerProductsId] = useState<string | null>(null);
   const [adminActionError, setAdminActionError] = useState<string | null>(null);
@@ -192,6 +199,27 @@ export function AdminDashboard({
     );
     setRejectingId(null);
     setRejectReason('');
+  };
+
+  const handleConfirmDeleteStore = async (reg: UserRegistration) => {
+    if (!onDeleteStore) return;
+    setAdminActionError(null);
+    setDeletingStoreId(reg.id);
+    try {
+      const res = await onDeleteStore(reg);
+      if (res && !res.ok) {
+        setAdminActionError(
+          res.error || 'Erro ao apagar a loja no Supabase.'
+        );
+        return;
+      }
+      setConfirmDeleteStoreId(null);
+      if (expandedSellerProductsId === reg.id) {
+        setExpandedSellerProductsId(null);
+      }
+    } finally {
+      setDeletingStoreId(null);
+    }
   };
 
   const handleRefresh = async () => {
@@ -437,6 +465,8 @@ export function AdminDashboard({
               const badge = roleBadge(reg.role);
               const RoleIcon = badge.icon;
               const isRejecting = rejectingId === reg.id;
+              const isConfirmingDeleteStore = confirmDeleteStoreId === reg.id;
+              const isDeletingThisStore = deletingStoreId === reg.id;
               const sellerProducts =
                 reg.role === 'vendedor' ? productsBySeller.get(reg.id) || [] : [];
               const isProductsExpanded = expandedSellerProductsId === reg.id;
@@ -605,13 +635,31 @@ export function AdminDashboard({
                       {reg.status !== 'pending' && (
                         <button
                           type="button"
-                          disabled={updatingId === reg.id}
+                          disabled={updatingId === reg.id || isDeletingThisStore}
                           onClick={() => void triggerStatusUpdate(reg.id, 'pending')}
                           className="inline-flex items-center gap-1 px-3 py-2 rounded-full border border-gray-200 text-gray-600 text-xs font-semibold hover:bg-gray-50 disabled:opacity-60"
                           title="Reabrir como pendente"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
                           Pendente
+                        </button>
+                      )}
+
+                      {reg.role === 'vendedor' && onDeleteStore && (
+                        <button
+                          type="button"
+                          disabled={updatingId === reg.id || isDeletingThisStore}
+                          onClick={() => {
+                            setRejectingId(null);
+                            setConfirmDeleteStoreId(
+                              isConfirmingDeleteStore ? null : reg.id
+                            );
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-red-300 bg-white text-red-700 text-xs font-bold hover:bg-red-50 disabled:opacity-60 transition-colors"
+                          title="Apagar loja e produtos cadastrados"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Apagar Loja
                         </button>
                       )}
                     </div>
@@ -648,6 +696,47 @@ export function AdminDashboard({
                             </span>
                           </div>
                         ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {isConfirmingDeleteStore && (
+                    <div className="mt-4 pt-4 border-t border-red-200 bg-red-50/70 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="text-xs text-red-900 space-y-0.5">
+                        <p className="font-bold">
+                          Confirmar exclusão permanente da loja «{reg.vendorName || reg.name}»?
+                        </p>
+                        <p className="text-red-800">
+                          Serão removidos o cadastro da loja e{' '}
+                          <span className="font-bold tabular-nums">
+                            {sellerProducts.length}
+                          </span>{' '}
+                          {sellerProducts.length === 1
+                            ? 'produto associado'
+                            : 'produtos associados'}{' '}
+                          do marketplace.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isDeletingThisStore}
+                          onClick={() => void handleConfirmDeleteStore(reg)}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-60"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          {isDeletingThisStore
+                            ? 'A apagar loja...'
+                            : 'Confirmar Exclusão da Loja'}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeletingThisStore}
+                          onClick={() => setConfirmDeleteStoreId(null)}
+                          className="px-3 py-2 rounded-xl border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                        >
+                          Cancelar
+                        </button>
                       </div>
                     </div>
                   )}

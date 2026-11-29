@@ -39,6 +39,8 @@ import { supabase } from './lib/supabase';
 import {
   authorizeDigitalOrderInDb,
   createProductInDb,
+  deleteProductInDb,
+  deleteStoreInDb,
   extractPurchasedProducts,
   fetchMarketplaceBootstrap,
   placeOrderInDb,
@@ -574,6 +576,112 @@ export default function App() {
     return { ok: true };
   };
 
+  const handleDeleteProduct = async (productId: string) => {
+    if (schemaMissing) {
+      return {
+        ok: false,
+        error: 'Execute o script SQL no Supabase antes de apagar produtos.',
+      };
+    }
+    if (!currentUser) {
+      return {
+        ok: false,
+        error: 'Inicie sessão como vendedor para apagar o produto.',
+      };
+    }
+
+    const res = await deleteProductInDb(productId);
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+
+    setProducts((prev) => prev.filter((item) => item.id !== productId));
+    setSelectedProduct((prev) => (prev && prev.id === productId ? null : prev));
+    setCartItems((prev) => prev.filter((item) => item.id !== productId));
+    return { ok: true };
+  };
+
+  const handleDeleteStore = async (reg: UserRegistration) => {
+    if (schemaMissing) {
+      return {
+        ok: false,
+        error: 'Execute o script SQL no Supabase antes de apagar lojas.',
+      };
+    }
+    if (!currentUser || currentUser.role !== 'admin') {
+      return {
+        ok: false,
+        error: 'Apenas administradores podem apagar lojas.',
+      };
+    }
+
+    const vendorNames = [reg.vendorName, reg.name]
+      .map((v) => (v || '').trim())
+      .filter(Boolean);
+    const vendorNamesLower = new Set(vendorNames.map((v) => v.toLowerCase()));
+
+    const matchedProductIds = products
+      .filter(
+        (p) =>
+          p.sellerRegId === reg.id ||
+          vendorNamesLower.has((p.vendor || '').trim().toLowerCase())
+      )
+      .map((p) => p.id);
+
+    const res = await deleteStoreInDb({
+      regId: reg.id,
+      vendorNames,
+      productIds: matchedProductIds,
+    });
+
+    if (!res.ok) {
+      return { ok: false, error: res.error };
+    }
+
+    const removedIds = new Set<string>([
+      ...matchedProductIds,
+      ...(res.deletedProductIds || []),
+    ]);
+
+    setRegistrations((prev) => prev.filter((item) => item.id !== reg.id));
+    setProducts((prev) =>
+      prev.filter(
+        (p) =>
+          !removedIds.has(p.id) &&
+          p.sellerRegId !== reg.id &&
+          !vendorNamesLower.has((p.vendor || '').trim().toLowerCase())
+      )
+    );
+    setCartItems((prev) =>
+      prev.filter(
+        (p) =>
+          !removedIds.has(p.id) &&
+          p.sellerRegId !== reg.id &&
+          !vendorNamesLower.has((p.vendor || '').trim().toLowerCase())
+      )
+    );
+    setSelectedProduct((prev) => {
+      if (!prev) return null;
+      if (
+        removedIds.has(prev.id) ||
+        prev.sellerRegId === reg.id ||
+        vendorNamesLower.has((prev.vendor || '').trim().toLowerCase())
+      ) {
+        return null;
+      }
+      return prev;
+    });
+    if (
+      selectedVendorFilter &&
+      vendorNamesLower.has(selectedVendorFilter.trim().toLowerCase())
+    ) {
+      setSelectedVendorFilter(null);
+      updateStoreUrlQuery(null);
+    }
+
+    return { ok: true };
+  };
+
   const handleAuthorizeDigitalOrder = async (
     orderId: string,
     authorized: boolean
@@ -773,6 +881,7 @@ export default function App() {
               registrations={registrations}
               products={products}
               onUpdateStatus={handleUpdateRegistrationStatus}
+              onDeleteStore={handleDeleteStore}
               onRefresh={() => syncWithSupabase(currentUser)}
               onBackToStore={() => setCurrentView('store')}
             />
@@ -790,6 +899,7 @@ export default function App() {
               onAuthorizeDigitalOrder={handleAuthorizeDigitalOrder}
               onAddProduct={handleAddProduct}
               onUpdateProduct={handleUpdateProduct}
+              onDeleteProduct={handleDeleteProduct}
               registrationStatus={currentUser.status}
               location={currentUser.location}
               onUpdateLocation={handleUpdateUserLocation}

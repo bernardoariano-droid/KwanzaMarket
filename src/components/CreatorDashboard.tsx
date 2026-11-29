@@ -108,6 +108,9 @@ interface CreatorDashboardProps {
     productId: string,
     updates: ProductUpdatePayload
   ) => Promise<{ ok: boolean; error?: string } | void>;
+  onDeleteProduct?: (
+    productId: string
+  ) => Promise<{ ok: boolean; error?: string } | void>;
   registrationStatus?: RegistrationStatus;
   location?: GeoLocation;
   onUpdateLocation?: (location: GeoLocation) => Promise<void> | void;
@@ -123,6 +126,7 @@ export function CreatorDashboard({
   onAuthorizeDigitalOrder,
   onAddProduct,
   onUpdateProduct,
+  onDeleteProduct,
   registrationStatus = 'approved',
   location,
   onUpdateLocation,
@@ -183,6 +187,8 @@ export function CreatorDashboard({
   const [editCustomUnit, setEditCustomUnit] = useState<string>('');
   const [editPriceValue, setEditPriceValue] = useState<string>('0');
   const [updatingProductId, setUpdatingProductId] = useState<string | null>(null);
+  const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<string | null>(null);
+  const [deletingProductId, setDeletingProductId] = useState<string | null>(null);
   const [productUpdateFeedback, setProductUpdateFeedback] = useState<{
     productId: string;
     type: 'success' | 'error';
@@ -379,6 +385,33 @@ export function CreatorDashboard({
       });
     } finally {
       setUpdatingProductId(null);
+    }
+  };
+
+  const handleConfirmDeleteProduct = async (product: Product) => {
+    if (!onDeleteProduct) return;
+    setDeletingProductId(product.id);
+    setProductUpdateFeedback(null);
+    try {
+      const res = await onDeleteProduct(product.id);
+      if (res && !res.ok) {
+        setProductUpdateFeedback({
+          productId: product.id,
+          type: 'error',
+          message: res.error || 'Não foi possível apagar o produto.',
+        });
+        return;
+      }
+      setConfirmDeleteProductId(null);
+      if (editingFullProductId === product.id) {
+        resetProductForm();
+        setIsAdding(false);
+      }
+      if (editingProductId === product.id) {
+        setEditingProductId(null);
+      }
+    } finally {
+      setDeletingProductId(null);
     }
   };
 
@@ -2042,16 +2075,73 @@ export function CreatorDashboard({
                       </div>
                     )}
 
-                    {onUpdateProduct && (
-                      <div className="mt-3 pt-2.5 border-t border-gray-100">
-                        <button
-                          type="button"
-                          onClick={() => openFullProductEditor(product)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Editar Produto Completo
-                        </button>
+                    {(onUpdateProduct || onDeleteProduct) && (
+                      <div className="mt-3 pt-2.5 border-t border-gray-100 space-y-2">
+                        {isProdDigital && feedback && (
+                          <p
+                            className={`text-[11px] font-semibold ${
+                              feedback.type === 'error' ? 'text-red-600' : 'text-[#15803D]'
+                            }`}
+                          >
+                            {feedback.message}
+                          </p>
+                        )}
+
+                        {confirmDeleteProductId === product.id ? (
+                          <div className="rounded-lg border border-red-200 bg-red-50 p-2.5 space-y-2">
+                            <p className="text-[11px] font-semibold text-red-900">
+                              Apagar «{product.title}» permanentemente?
+                            </p>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={deletingProductId === product.id}
+                                onClick={() => void handleConfirmDeleteProduct(product)}
+                                className="flex-1 inline-flex items-center justify-center gap-1 py-1.5 px-2.5 rounded-md bg-red-600 text-white text-xs font-bold hover:bg-red-700 disabled:opacity-60 transition-colors"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                {deletingProductId === product.id
+                                  ? 'A apagar...'
+                                  : 'Confirmar Exclusão'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deletingProductId === product.id}
+                                onClick={() => setConfirmDeleteProductId(null)}
+                                className="px-2.5 py-1.5 rounded-md border border-gray-300 bg-white text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            {onUpdateProduct && (
+                              <button
+                                type="button"
+                                onClick={() => openFullProductEditor(product)}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-gray-300 bg-white text-xs font-bold text-gray-800 hover:border-[#15803D] hover:text-[#15803D] transition-colors"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Editar Produto
+                              </button>
+                            )}
+                            {onDeleteProduct && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setProductUpdateFeedback(null);
+                                  setConfirmDeleteProductId(product.id);
+                                }}
+                                className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-red-200 bg-red-50 text-xs font-bold text-red-700 hover:bg-red-100 transition-colors"
+                                title="Apagar produto"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Apagar
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
